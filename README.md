@@ -5,7 +5,7 @@ Publish your npm packages.
 [Features](#features)  
 [Get started](#get-started)  
 [Conventional Commits](#conventional-commits)  
-[[GitHub Action] Npm Release](#github-action-npm-release)\
+[[GitHub Action] npm Release](#github-action-npm-release)\
 [[GitHub Action] GitHub Release](#github-action-github-release)\
 [CLI](#cli)  
 
@@ -14,7 +14,7 @@ Publish your npm packages.
 ## Features
 
 - Monorepo support
-- Can publish to npm via a GitHub Action instead of your machine: no npm login/2FA/token needed (see [[GitHub Action] Npm Release](#github-action-npm-release))
+- Can publish to npm via a GitHub Action instead of your machine: no npm login/2FA/token needed (see [[GitHub Action] npm Release](#github-action-npm-release))
 - Creates: release Git commit & tag, `CHANGELOG.md`,  GitHub Release (see [[GitHub Action] GitHub Release](#github-action-github-release))
 - Shows a preview of the release, and asks for confirmation before releasing
 - "Commit releases": publish any commit as a pre-release, e.g. [`0.4.177-commit-ff3d6cd`](https://www.npmjs.com/package/vike/v/0.4.177-commit-ff3d6cd)
@@ -104,7 +104,7 @@ Publish your npm packages.
    > ℹ️  **Two GitHub Actions**
    >
    > The `init` command sets up:
-   > - `.github/workflows/release-npm.yml` => for npm publishing, see [[GitHub Action] Npm Release](#github-action-npm-release)
+   > - `.github/workflows/release-npm.yml` => for npm publishing, see [[GitHub Action] npm Release](#github-action-npm-release)
    > - `.github/workflows/release-github.yml` => for creating GitHub Releases, see [[GitHub Action] GitHub Release](#github-action-github-release)
 
    > ℹ️  **Optional**
@@ -147,13 +147,13 @@ Each package has its own `CHANGELOG.md` (`packages/my-package/CHANGELOG.md`), wi
 
 <br/>
 
-## [GitHub Action] Npm Release
+## [GitHub Action] npm Release
 
 Instead of publishing to npm from your machine (which requires 2FA), you can let a GitHub Action publish to npm (without 2FA and without an npm secret token).
 
 To set it up, run the following command which will:
 1. Create a `.github/workflows/release-npm.yml` file
-2. Set up the Npm <=> GitHub connection ([npm trusted publishing](https://docs.npmjs.com/trusted-publishers))
+2. Set up the npm <=> GitHub connection ([npm trusted publishing](https://docs.npmjs.com/trusted-publishers))
 
 ```shell
 pnpm exec release-me init --npm
