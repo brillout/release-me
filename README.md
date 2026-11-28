@@ -73,7 +73,7 @@ Publish your npm packages.
    >
    > Add them to each package you want to release: a package is released by `@brillout/release-me` if and only if it defines a script that runs `release-me`.
    >
-   > To release all packages at once, add `release` scripts to the monorepo root's `package.json`:
+   > To release all packages at once, you can add such `release` scripts to the monorepo root's `package.json`:
    >
    > ```diff
    >  // package.json (monorepo root)
