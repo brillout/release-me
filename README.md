@@ -160,7 +160,7 @@ pnpm exec release-me init --npm
 ```
 
 > [!WARNING]
-> Anyone with write access can publish: **only give repository write access to people you trust**.
+> With the GitHub Action, anyone with write access can publish: **only give repository write access to people you trust**.
 
 > [!NOTE]
 > It's optional: if your repository doesn't have the `.github/workflows/release-npm.yml` file, then the release commands (e.g. `$ release-me patch`) publish directly to npm from your machine (requires 2FA).
