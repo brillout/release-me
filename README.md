@@ -14,8 +14,8 @@ Publish your npm packages.
 ## Features
 
 - Monorepo support
-- Can publish via a GitHub Action instead of your machine: no npm login/2FA/token needed (see [[GitHub Action] Npm Release](#github-action-npm-release))
-- Creates: release Git commit & Git tag, `CHANGELOG.md`,  GitHub Release (see [[GitHub Action] GitHub Release](#github-action-github-release))
+- Can publish to npm via a GitHub Action instead of your machine: no npm login/2FA/token needed (see [[GitHub Action] Npm Release](#github-action-npm-release))
+- Creates: release Git commit & tag, `CHANGELOG.md`,  GitHub Release (see [[GitHub Action] GitHub Release](#github-action-github-release))
 - Shows a preview of the release, and asks for confirmation before releasing
 - "Commit releases": publish any commit as a pre-release, e.g. [`0.4.177-commit-ff3d6cd`](https://www.npmjs.com/package/vike/v/0.4.177-commit-ff3d6cd)
 - Updates `const PROJECT_VERSION = '0.1.2'` of `PROJECT_VERSION.ts` files
@@ -147,7 +147,7 @@ Each package has its own `CHANGELOG.md` (`packages/my-package/CHANGELOG.md`), wi
 
 ## [GitHub Action] Npm Release
 
-Instead of publishing from your machine (which requires 2FA), you can let a GitHub Action publish to npm (without 2FA and without an npm secret token).
+Instead of publishing to npm from your machine (which requires 2FA), you can let a GitHub Action publish to npm (without 2FA and without an npm secret token).
 
 To set it up, run the following command which will:
 1. Create a `.github/workflows/release-npm.yml` file
@@ -161,7 +161,7 @@ pnpm exec release-me init --npm
 > Anyone with write access can publish: **only give repository write access to people you trust**.
 
 > [!NOTE]
-> It's optional: if your repository doesn't have the `.github/workflows/release-npm.yml` file, then the release commands (e.g. `$ release-me patch`) directly publishes to npm on from your machine (requires 2FA).
+> It's optional: if your repository doesn't have the `.github/workflows/release-npm.yml` file, then the release commands (e.g. `$ release-me patch`) publish directly to npm from your machine (requires 2FA).
 
 <br/>
 
