@@ -1,3 +1,22 @@
+## [0.5.10](https://github.com/brillout/release-me/compare/v0.5.9...v0.5.10) (2026-11-28)
+
+
+### Bug Fixes
+
+* accept @brillout/release-me in the dependencies (not only in the devDependencies) ([0980222](https://github.com/brillout/release-me/commit/098022298b6ff3d210b61cebc3b1878f375029aa))
+* init's commit message when it only changes package.json files ([0281124](https://github.com/brillout/release-me/commit/02811245887c6b37f5237da4428d3e99a6a0c18e))
+
+
+### Features
+
+* init adds @brillout/release-me to the devDependencies of the root package.json (instead of aborting) ([c6ab29c](https://github.com/brillout/release-me/commit/c6ab29c22216cc4605e2767a5d57fc1ab5b4386f))
+* init and npm-connection abort if package.json#packageManager isn't pnpm (release-me only supports pnpm) ([2e55ebf](https://github.com/brillout/release-me/commit/2e55ebf6600534ddb7fc4fab6e38c158f23390b8))
+* init asks what to do with a private package that has a release script (make it public, or don't release it) instead of aborting ([c48aa33](https://github.com/brillout/release-me/commit/c48aa33528b533fc9fb54678cca826c7e274d19a))
+* init fetches origin first, so that it tells upfront when the push isn't possible (`origin` has new commits) ([0557438](https://github.com/brillout/release-me/commit/055743892c687637c13097994509becc23a4ee5a))
+* init tells how to fix a rejected push (`$ git pull --rebase`) ([e437896](https://github.com/brillout/release-me/commit/e43789637f676226af71222e15ce52fdb59107c4))
+
+
+
 ## [0.5.9](https://github.com/brillout/release-me/compare/v0.5.8...v0.5.9) (2026-11-28)
 
 
