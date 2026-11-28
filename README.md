@@ -109,7 +109,7 @@ Publish your npm packages.
 
    > ℹ️  **Optional**
    >
-   > It's optional: you can skip the `init` command to set up none, or set up only one using `init --npm` or `init --github`.
+   > You can skip the `init` command (no GitHub Action is set up and you publish to npm direclty from your machine), or you can set up only one using `init --npm` or `init --github`.
 
 5. From now on, make sure to follow [Conventional Commits](#conventional-commits) for correct `CHANGELOG.md` generation.
 
