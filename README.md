@@ -103,7 +103,7 @@ Publish your npm packages.
 
    > ℹ️  **Two GitHub Actions**
    >
-   > The `init` command sets up two GitHub Actions for:
+   > The `init` command sets up:
    > - `.github/workflows/release-npm.yml` => for npm publishing, see [[GitHub Action] Npm Release](#github-action-npm-release)
    > - `.github/workflows/release-github.yml` => for creating GitHub Releases, see [[GitHub Action] GitHub Release](#github-action-github-release)
    >
