@@ -69,14 +69,6 @@ Publish your npm packages.
     }
    ```
 
-   > ℹ️  **Commit releases**
-   >
-   > Run `pnpm run release:commit` to publish the current commit to npm as a pre-release `my-package@1.2.3-commit-abc1234`.
-   >
-   > With the [Release Npm GitHub Action](#github-action-npm-release), you can also use the **Run workflow** button on GitHub instead.
-   >
-   > ⚠️ **Only commit-release commits you trust** (e.g. review a pull request before commit-releasing it).
-
    > ℹ️  **Monorepo**
    >
    > Add them to each package you want to release: a package is released by `@brillout/release-me` if and only if it defines a script that runs `release-me`.
@@ -94,6 +86,14 @@ Publish your npm packages.
    >    }
    >  }
    > ```
+
+   > ℹ️  **Commit releases**
+   >
+   > Run `pnpm run release:commit` to publish the current commit to npm as a pre-release `my-package@1.2.3-commit-abc1234`.
+   >
+   > With the [Release Npm GitHub Action](#github-action-npm-release), you can also use the **Run workflow** button on GitHub instead.
+   >
+   > ⚠️ **Only commit-release commits you trust** (e.g. review a pull request before commit-releasing it).
 
 4. Set up the GitHub Actions:
 
