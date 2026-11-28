@@ -108,6 +108,7 @@ Publish your npm packages.
    > - `.github/workflows/release-github.yml` => for creating GitHub Releases, see [[GitHub Action] GitHub Release](#github-action-github-release)
 
    > ℹ️  **Optional**
+   >
    > It's optional: you can skip the `init` command to set up none, or set up only one using `init --npm` or `init --github`.
 
 5. From now on, make sure to follow [Conventional Commits](#conventional-commits) for correct `CHANGELOG.md` generation.
