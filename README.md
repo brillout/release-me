@@ -202,7 +202,7 @@ Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else
 
 </details>
 
-To trigger the first sync, manually trigger it by running:
+For the first sync, manually trigger it by running:
 
 ```shell
 pnpm exec release-me github-release-sync
