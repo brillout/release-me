@@ -40,7 +40,8 @@ jobs:
           # Node.js 26 bundles npm >= 11.5.1, which trusted publishing requires
           node-version: 26
       - uses: pnpm/action-setup@v6
-      - run: pnpm install
+      # Doesn't need the dependencies' install scripts, which can stall the run (e.g. a `playwright-chromium` stuck downloading its browser)
+      - run: pnpm install --ignore-scripts
       - run: pnpm exec release-me ci-publish
         env:
           # - Stable release: the release tag (pushed, or selected in "Use workflow from" with an empty input `ref`)
