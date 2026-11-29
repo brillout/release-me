@@ -106,6 +106,8 @@ Publish your npm packages.
    > The `init` command sets up:
    > - `.github/workflows/release-npm.yml` => for npm publishing, see [[GitHub Action] npm Release](#github-action-npm-release)
    > - `.github/workflows/release-github.yml` => for creating GitHub Releases, see [[GitHub Action] GitHub Release](#github-action-github-release)
+   >
+   > After a release-me upgrade, the next release automatically updates and commits any outdated workflows you already set up. For a commit release through GitHub Actions, it pushes the current branch to `origin` (including earlier local commits) and releases the new workflow commit.
 
    > ℹ️  **Optional**
    >

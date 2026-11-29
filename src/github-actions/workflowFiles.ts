@@ -1,6 +1,8 @@
 export { getWorkflowFilesToInit }
+export { getWorkflowFilesSetUp }
+export { getWorkflowFileOld }
+export { getWorkflowFileExpected }
 export { isWorkflowFileUpToDate }
-export { publishesViaGitHubAction }
 export { releaseGitHubWorkflowFile }
 export { releaseNpmWorkflowFile }
 export { writeWorkflowFiles }
@@ -14,7 +16,7 @@ export type { WriteResult }
 // - .github/workflows/release-github.yml keeps GitHub Releases in sync with CHANGELOG.md.
 // They're copies of release-me's own workflow files (shipped in the npm package): `$ pnpm exec release-me init` creates and updates them.
 // A repository sets up both or only one of them (`$ pnpm exec release-me init --npm` or `--github`).
-// Releases fail if the ones it sets up aren't copies of the installed release-me's (e.g. after upgrading release-me).
+// Release commands refresh the ones already set up. CI checks that they match the installed release-me.
 
 import * as fs from 'fs'
 import * as path from 'path'
@@ -68,17 +70,6 @@ const releaseGitHubWorkflowFile = getWorkflowFile(
 const workflowFiles = [releaseNpmWorkflowFile, releaseGitHubWorkflowFile]
 
 const thisPackageRootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')
-
-/** Whether the repository publishes to npm via the GitHub Action (instead of locally). Throws if a workflow file it sets up is outdated. */
-function publishesViaGitHubAction(monorepoRootDir: string): boolean {
-  const workflowFilesSetUp = getWorkflowFilesSetUp(monorepoRootDir)
-  for (const workflowFile of workflowFilesSetUp) {
-    if (!isWorkflowFileUpToDate(monorepoRootDir, workflowFile)) {
-      throw new Error(pc.red(pc.bold(`Release aborted, because ${workflowFile.outdated}`)))
-    }
-  }
-  return workflowFilesSetUp.includes(releaseNpmWorkflowFile)
-}
 
 /** The workflow files of release-me that the repository has (also under their old name) */
 function getWorkflowFilesSetUp(monorepoRootDir: string): WorkflowFile[] {

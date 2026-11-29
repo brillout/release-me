@@ -38,7 +38,8 @@ import {
   logStableRelease,
   triggerCommitRelease,
 } from './github-actions/release-npm/githubAction.ts'
-import { publishesViaGitHubAction, releaseNpmWorkflowFile } from './github-actions/workflowFiles.ts'
+import { getWorkflowFilesSetUp, releaseNpmWorkflowFile } from './github-actions/workflowFiles.ts'
+import { updateWorkflowFilesForRelease } from './github-actions/updateWorkflowFiles.ts'
 import * as path from 'path'
 /*
 //  "js-yaml": "4.1.0",
@@ -74,19 +75,12 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
   const monorepoRootDir = await getMonorepoRootDir()
   assertInstalledAtRoot(monorepoRootDir)
 
-  const viaGitHubAction = publishesViaGitHubAction(monorepoRootDir)
-
   await abortIfUncommitedChanges(monorepoRootDir)
 
-  const { packageName, packageJsonPath } = getPackageName(packageRootDir)
-
-  const commitHashBegin = await getCommitHash('HEAD')
-
-  const { versionOld, versionNew, isCommitRelease } = await getVersion(
-    packageRootDir,
-    args.releaseTarget,
-    commitHashBegin,
-  )
+  const workflows = getWorkflowFilesSetUp(monorepoRootDir)
+  const viaGitHubAction = workflows.includes(releaseNpmWorkflowFile)
+  const { packageName, packageJsonPath, versionOld } = getPackageToRelease(packageRootDir)
+  const isCommitRelease = args.releaseTarget === 'commit'
 
   const filesMonorepo = await getFilesInsideDir(monorepoRootDir)
   const filesPackage = await getFilesInsideDir(packageRootDir)
@@ -97,15 +91,24 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   if (viaGitHubAction) {
     // Before abortIfNotOnNpm(), so that the manual first publish it asks for has the right package.json#repository
-    await abortIfRepositoryMismatch(packageName, getPackageJson(packageRootDir).packageJson.repository)
+    await abortIfRepositoryMismatch(packageName, getPackageJson(packageRootDir).packageJson.repository, isCommitRelease)
     await abortIfNotOnNpm(packageName)
   }
 
   if (!isCommitRelease && !args.force) await abortIfNotLatestMainCommit()
 
+  // Canceling a stable release restores its starting HEAD, including any workflow updates made during the release.
+  const stableReleaseStart = isCommitRelease ? null : await getCommitHash('HEAD')
+  const workflowBranch = await updateWorkflowFilesForRelease(
+    monorepoRootDir,
+    workflows,
+    isCommitRelease && viaGitHubAction,
+  )
+  const commitHashBegin = stableReleaseStart ?? (await getCommitHash('HEAD'))
+  const versionNew = getVersionNew(versionOld, args.releaseTarget, commitHashBegin)
+
   if (isCommitRelease && viaGitHubAction) {
-    // The GitHub Action builds & publishes the commit release: there is nothing to do locally.
-    await triggerCommitRelease(packageName, versionNew, commitHashBegin)
+    await triggerCommitRelease(packageName, versionNew, commitHashBegin, workflowBranch)
     return
   }
 
@@ -198,7 +201,7 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
   if (viaGitHubAction) await logStableRelease(gitTag, `${packageName}@${versionNew}`)
 }
 
-function getPackageName(packageRootDir: string): { packageName: string; packageJsonPath: string } {
+function getPackageToRelease(packageRootDir: string) {
   const hint = `Make sure to run ${pc.bold(
     thisCommand,
   )} at the root directory of the package you want to publish (the directory where its package.json file lives).`
@@ -220,7 +223,9 @@ function getPackageName(packageRootDir: string): { packageName: string; packageJ
         hint,
       ].join(' '),
     )
-  return { packageName, packageJsonPath }
+  const versionOld = packageJson.version
+  assertUsage(versionOld, `${packageJsonPath} is missing package.json#version.`)
+  return { packageName, packageJsonPath, versionOld }
 }
 
 type PackageJson = {
@@ -486,26 +491,13 @@ async function build(cwd?: string) {
   await run('pnpm run build', { cwd })
 }
 
-async function getVersion(
-  packageRootDir: string,
-  releaseTarget: ReleaseTarget,
-  commitHashBegin: string,
-): Promise<{ versionNew: string; versionOld: string; isCommitRelease: boolean }> {
-  const packageJson = require(`${packageRootDir}/package.json`) as PackageJson
-  const versionOld = packageJson.version
-  assert(versionOld)
-  let isCommitRelease = false
-  let versionNew: string
-  if (releaseTarget === 'commit') {
-    versionNew = getCommitReleaseVersion(versionOld, commitHashBegin)
-    isCommitRelease = true
-  } else if (releaseTarget === 'patch' || releaseTarget === 'minor' || releaseTarget === 'major') {
-    versionNew = semver.inc(versionOld, releaseTarget) as string
-  } else {
-    assert(releaseTarget.startsWith('v'))
-    versionNew = releaseTarget.slice(1)
+function getVersionNew(versionOld: string, releaseTarget: ReleaseTarget, commitHash: string): string {
+  if (releaseTarget === 'commit') return getCommitReleaseVersion(versionOld, commitHash)
+  if (releaseTarget === 'patch' || releaseTarget === 'minor' || releaseTarget === 'major') {
+    return semver.inc(versionOld, releaseTarget) as string
   }
-  return { versionNew, versionOld, isCommitRelease }
+  assert(releaseTarget.startsWith('v'))
+  return releaseTarget.slice(1)
 }
 /** `1.2.3` => `1.2.3-commit-1234567`: a pre-release version, so that semver ranges such as `^1.2.3` never match it */
 function getCommitReleaseVersion(version: string, commitHash: string): string {

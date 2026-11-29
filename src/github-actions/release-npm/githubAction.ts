@@ -33,7 +33,12 @@ async function logStableRelease(gitTag: string, packageSpec: string) {
   )
 }
 
-async function triggerCommitRelease(packageName: string, versionNew: string, commitHash: string) {
+async function triggerCommitRelease(
+  packageName: string,
+  versionNew: string,
+  commitHash: string,
+  workflowBranch?: string,
+) {
   logTitle('Trigger commit release')
   const repo = await getGitHubRepo()
   assertUsage(repo, `${noGitHubRepoMessage}.`)
@@ -41,7 +46,12 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
   const packageSpec = `${packageName}@${versionNew}` as const
   const runWorkflow = getRunWorkflowCta(
     workflowLink,
-    `enter the commit ${pc.bold(commitHash)} and the package ${pc.bold(packageName)}`,
+    [
+      workflowBranch && `select ${pc.bold(workflowBranch)} in ${pc.bold('Use workflow from')}`,
+      `enter the commit ${pc.bold(commitHash)} and the package ${pc.bold(packageName)}`,
+    ]
+      .filter(Boolean)
+      .join(', then '),
   )
   const ghUnavailable = await checkCommitOnGitHub(repo, commitHash, runWorkflow)
   if (ghUnavailable) {
@@ -60,6 +70,7 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
     releaseNpmWorkflowFile.fileName,
     '--repo',
     repo,
+    ...(workflowBranch ? ['--ref', workflowBranch] : []),
     '-f',
     `ref=${commitHash}`,
     '-f',
@@ -85,8 +96,15 @@ function getNotOnNpmReason(packageName: string) {
 }
 
 /** Otherwise the GitHub Action fails to publish, after the release is pushed */
-async function abortIfRepositoryMismatch(packageName: string, repository: PackageJson['repository']) {
-  const repositoryMismatch = getRepositoryMismatch(packageName, repository, await getGitHubRepo())
+async function abortIfRepositoryMismatch(
+  packageName: string,
+  repository: PackageJson['repository'],
+  isCommitRelease: boolean,
+) {
+  const repo = await getGitHubRepo()
+  // Resolve the repository before a commit release pushes a workflow update to origin.
+  if (isCommitRelease) assertUsage(repo, `${noGitHubRepoMessage}.`)
+  const repositoryMismatch = getRepositoryMismatch(packageName, repository, repo)
   if (!repositoryMismatch) return
   throw new Error(pc.red(pc.bold(`Release aborted, because ${repositoryMismatch}.`)))
 }

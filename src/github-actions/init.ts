@@ -46,8 +46,9 @@ import {
   getReleaseMePackages,
   type ReleaseMePackage,
 } from '../releaseMe.ts'
+import { commitChanges, logWorkflowFiles } from './updateWorkflowFiles.ts'
 import { isTerminal } from '../utils/ask.ts'
-import { formatHint, highlightCommand, logCommand, logDetail, logTitle, run } from '../utils.ts'
+import { formatHint, highlightCommand, logCommand, logDetail, logTitle } from '../utils.ts'
 
 async function init(options: WorkflowFileOptions) {
   const monorepoRootDir = await getMonorepoRootDir()
@@ -100,16 +101,6 @@ async function init(options: WorkflowFileOptions) {
   logInitManualSteps(steps, outcomes, npm, commitStep)
 }
 
-function logWorkflowFiles(results: WriteResult[]) {
-  logTitle('GitHub Action', true)
-  for (const result of results) {
-    const filePath = pc.bold(result.workflowFile.filePath)
-    if (result.status === 'up-to-date') console.log(`${filePath} is up-to-date`)
-    else if (result.status === 'renamed') console.log(`Renamed ${pc.bold(result.old.filePath)} to ${filePath}`)
-    else console.log(`${result.status === 'created' ? 'Created' : 'Updated'} ${filePath}`)
-  }
-}
-
 /** Commits the workflow files and the package.json changes. It always runs (also if the user skips the other steps). */
 function getCommitStep(monorepoRootDir: string, changes: WriteResult[], packageJsonSteps: PackageJsonStep[]): Step {
   return {
@@ -140,30 +131,6 @@ function logInitManualSteps(steps: Step[], outcomes: Map<Step, StepOutcome>, npm
   ].filter((hint): hint is string => !!hint)
   // The manual steps of npm's trusted publishers: after the package.json steps
   logManualSteps(steps, outcomes, { manual: manualNpm, before: steps[steps.indexOf(commitStep) + 1], hints })
-}
-
-async function commitChanges(monorepoRootDir: string, changes: WriteResult[], otherFilePaths: string[]) {
-  // A renamed workflow file: also its removed old file
-  const filePaths = [
-    ...changes.flatMap((change) =>
-      change.status === 'renamed'
-        ? [change.old.filePath, change.workflowFile.filePath]
-        : [change.workflowFile.filePath],
-    ),
-    ...new Set(otherFilePaths),
-  ]
-  if (filePaths.length === 0) return true
-  const commitMessage = changes.some(({ status }) => status === 'created')
-    ? 'ci: set up release-me GitHub Action'
-    : changes.length > 0
-      ? 'ci: update release-me GitHub Action'
-      : // Only package.json changes (the workflow files are up-to-date)
-        'chore: set up release-me'
-  await run(['git', 'add', '--', ...filePaths], { cwd: monorepoRootDir })
-  // Only commit these files (`$ git commit -- <file>` ignores other staged changes)
-  await run(['git', 'commit', '--quiet', '-m', commitMessage, '--', ...filePaths], { cwd: monorepoRootDir })
-  console.log(`Committed ${pc.dim(`(${commitMessage})`)}`)
-  return true
 }
 
 /** Pushes the commit to the default branch: the GitHub Actions run the workflow files of the default branch */
