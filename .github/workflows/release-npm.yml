@@ -30,15 +30,15 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/setup-node@v7
+        with:
+          # Node.js 26 bundles npm >= 11.5.1, which trusted publishing requires
+          node-version: 26
       # Checks out the released commit
       - uses: actions/checkout@v7
         with:
           # Empty: the pushed tag, or the commit of "Use workflow from"
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-node@v7
-        with:
-          # Node.js 26 bundles npm >= 11.5.1, which trusted publishing requires
-          node-version: 26
       - uses: pnpm/action-setup@v6
       # Doesn't need the dependencies' install scripts, which can stall the run (e.g. a `playwright-chromium` stuck downloading its browser)
       - run: pnpm install --ignore-scripts
