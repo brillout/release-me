@@ -38,7 +38,12 @@ import {
   logStableRelease,
   triggerCommitRelease,
 } from './github-actions/release-npm/githubAction.ts'
-import { publishesViaGitHubAction, releaseNpmWorkflowFile } from './github-actions/workflowFiles.ts'
+import {
+  abortIfWorkflowFilesOutdated,
+  publishesViaGitHubAction,
+  releaseNpmWorkflowFile,
+  updateWorkflowFiles,
+} from './github-actions/workflowFiles.ts'
 import * as path from 'path'
 /*
 //  "js-yaml": "4.1.0",
@@ -78,6 +83,9 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   await abortIfUncommitedChanges(monorepoRootDir)
 
+  // A commit release can be on any branch and its commit doesn't have to be pushed: it doesn't commit & push the update of the workflow files (a stable release does, see below)
+  if (args.releaseTarget === 'commit') abortIfWorkflowFilesOutdated(monorepoRootDir)
+
   const { packageName, packageJsonPath } = getPackageName(packageRootDir)
 
   const commitHashBegin = await getCommitHash('HEAD')
@@ -111,6 +119,9 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   // No uncommitted changes => we can safely use `$ git reset` => we can enable cleaning (i.e. reverting the release).
   cleanEnabled = commitHashBegin
+
+  // A stable release is on main and up-to-date with origin/main (see abortIfNotLatestMainCommit(), unless --force): it pushes the commit that updates the workflow files (if they're outdated) along with the release commit, and reverting the release reverts it
+  if (!isCommitRelease) await updateWorkflowFiles(monorepoRootDir)
 
   // =============
   // Apply changes
