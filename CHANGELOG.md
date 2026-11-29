@@ -1,3 +1,12 @@
+## [0.5.11](https://github.com/brillout/release-me/compare/v0.5.10...v0.5.11) (2026-11-29)
+
+
+### Bug Fixes
+
+* use the current name of a renamed or transferred GitHub repository ([#32](https://github.com/brillout/release-me/issues/32)) ([1d7fac8](https://github.com/brillout/release-me/commit/1d7fac8e41d4d233944176a1de65b4bdfe5050c8))
+
+
+
 ## [0.5.10](https://github.com/brillout/release-me/compare/v0.5.9...v0.5.10) (2026-11-28)
 
 
