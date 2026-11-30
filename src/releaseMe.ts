@@ -38,7 +38,12 @@ import {
   logStableRelease,
   triggerCommitRelease,
 } from './github-actions/release-npm/githubAction.ts'
-import { publishesViaGitHubAction, releaseNpmWorkflowFile } from './github-actions/workflowFiles.ts'
+import {
+  publishesViaGitHubAction,
+  releaseNpmWorkflowFile,
+  updateWorkflowFilesForCommitRelease,
+  updateWorkflowFilesForStableRelease,
+} from './github-actions/workflowFiles.ts'
 import * as path from 'path'
 /*
 //  "js-yaml": "4.1.0",
@@ -78,6 +83,8 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   await abortIfUncommitedChanges(monorepoRootDir)
 
+  if (args.releaseTarget === 'commit') await updateWorkflowFilesForCommitRelease(monorepoRootDir)
+
   const { packageName, packageJsonPath } = getPackageName(packageRootDir)
 
   const commitHashBegin = await getCommitHash('HEAD')
@@ -111,6 +118,8 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   // No uncommitted changes => we can safely use `$ git reset` => we can enable cleaning (i.e. reverting the release).
   cleanEnabled = commitHashBegin
+
+  if (!isCommitRelease) await updateWorkflowFilesForStableRelease(monorepoRootDir)
 
   // =============
   // Apply changes

@@ -3,6 +3,8 @@ export { isWorkflowFileUpToDate }
 export { publishesViaGitHubAction }
 export { releaseGitHubWorkflowFile }
 export { releaseNpmWorkflowFile }
+export { updateWorkflowFilesForCommitRelease }
+export { updateWorkflowFilesForStableRelease }
 export { writeWorkflowFiles }
 export type { WorkflowFile }
 export type { WorkflowFileOptions }
@@ -14,7 +16,7 @@ export type { WriteResult }
 // - .github/workflows/release-github.yml keeps GitHub Releases in sync with CHANGELOG.md.
 // They're copies of release-me's own workflow files (shipped in the npm package): `$ pnpm exec release-me init` creates and updates them.
 // A repository sets up both or only one of them (`$ pnpm exec release-me init --npm` or `--github`).
-// Releases fail if the ones it sets up aren't copies of the installed release-me's (e.g. after upgrading release-me).
+// If the ones it sets up aren't copies of the installed release-me's (e.g. after upgrading release-me), releases update and commit them (stable releases also push the commit), except commit releases on a branch other than main, which abort.
 
 import * as fs from 'fs'
 import * as path from 'path'
@@ -23,6 +25,8 @@ import assert from 'assert'
 import pc from '@brillout/picocolors'
 
 import { initCommand } from './commands.ts'
+import { logTitle, run } from '../utils.ts'
+import { getCurrentBranch } from './utils/git.ts'
 
 type WorkflowFile = {
   fileName: string
@@ -69,15 +73,105 @@ const workflowFiles = [releaseNpmWorkflowFile, releaseGitHubWorkflowFile]
 
 const thisPackageRootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
-/** Whether the repository publishes to npm via the GitHub Action (instead of locally). Throws if a workflow file it sets up is outdated. */
+/** Whether the repository publishes to npm via the GitHub Action (instead of locally) */
 function publishesViaGitHubAction(monorepoRootDir: string): boolean {
-  const workflowFilesSetUp = getWorkflowFilesSetUp(monorepoRootDir)
-  for (const workflowFile of workflowFilesSetUp) {
-    if (!isWorkflowFileUpToDate(monorepoRootDir, workflowFile)) {
-      throw new Error(pc.red(pc.bold(`Release aborted, because ${workflowFile.outdated}`)))
-    }
+  return getWorkflowFilesSetUp(monorepoRootDir).includes(releaseNpmWorkflowFile)
+}
+
+/** The workflow files that the repository sets up and that aren't copies of the installed release-me's (e.g. after upgrading release-me) */
+function getWorkflowFilesOutdated(monorepoRootDir: string): WorkflowFile[] {
+  return getWorkflowFilesSetUp(monorepoRootDir).filter(
+    (workflowFile) => !isWorkflowFileUpToDate(monorepoRootDir, workflowFile),
+  )
+}
+function abortOutdated(workflowFile: WorkflowFile): never {
+  throw new Error(pc.red(pc.bold(`Release aborted, because ${workflowFile.outdated}`)))
+}
+
+function abortIfWorkflowFilesOutdated(monorepoRootDir: string) {
+  const [outdated] = getWorkflowFilesOutdated(monorepoRootDir)
+  if (outdated) abortOutdated(outdated)
+}
+
+/**
+ * Updates and commits the outdated workflow files. The Git repository mustn't have uncommitted changes.
+ * @returns Whether it committed an update
+ */
+async function updateWorkflowFiles(monorepoRootDir: string): Promise<boolean> {
+  const outdated = getWorkflowFilesOutdated(monorepoRootDir)
+  if (outdated.length === 0) return false
+  // Under its old name: `$ pnpm exec release-me init` renames it, which also requires updating npm's trusted publisher
+  const old = outdated.find((workflowFile) => getWorkflowFileOld(monorepoRootDir, workflowFile))
+  if (old) abortOutdated(old)
+  abortIfLockfileMismatch(monorepoRootDir)
+  logTitle('Update GitHub Action')
+  for (const { workflowFile } of writeWorkflowFiles(monorepoRootDir, outdated)) {
+    console.log(`Updated ${pc.bold(workflowFile.filePath)}`)
   }
-  return workflowFilesSetUp.includes(releaseNpmWorkflowFile)
+  const commitMessage = 'ci: update release-me GitHub Action'
+  const filePaths = outdated.map(({ filePath }) => filePath)
+  // Only commit these files (`$ git commit -- <file>` ignores other staged changes)
+  await run(['git', 'commit', '--quiet', '-m', commitMessage, '--', ...filePaths], { cwd: monorepoRootDir })
+  console.log(`Committed ${pc.dim(`(${commitMessage})`)}`)
+  return true
+}
+
+/**
+ * A stable release is on main and up-to-date with origin/main (see abortIfNotLatestMainCommit(), unless --force): it
+ * pushes the commit that updates the workflow files along with the release commit. The Git repository mustn't have
+ * uncommitted changes.
+ */
+async function updateWorkflowFilesForStableRelease(monorepoRootDir: string) {
+  await updateWorkflowFiles(monorepoRootDir)
+}
+
+/**
+ * A commit release can be on any branch and its commit doesn't have to be pushed: it commits the update of the workflow
+ * files only on main, and doesn't push it. The Git repository mustn't have uncommitted changes.
+ */
+async function updateWorkflowFilesForCommitRelease(monorepoRootDir: string) {
+  if ((await getCurrentBranch(monorepoRootDir)) !== 'main') {
+    abortIfWorkflowFilesOutdated(monorepoRootDir)
+    return
+  }
+  if (!(await updateWorkflowFiles(monorepoRootDir))) return
+  // A commit release that publishes locally doesn't need its commit to be on GitHub
+  if (!publishesViaGitHubAction(monorepoRootDir)) return
+  throw new Error(
+    pc.red(
+      pc.bold(
+        `Release aborted, because release-me committed the update of the outdated workflow files (see above), and the GitHub Action can only release commits that are on GitHub: run ${pc.bold(
+          '$ git push',
+        )}, then release again.`,
+      ),
+    ),
+  )
+}
+
+/**
+ * Aborts if node_modules/ has another release-me than pnpm-lock.yaml (e.g. after `$ git pull` without `$ pnpm install`):
+ * updating the workflow files would downgrade them, and the GitHub Action (which installs pnpm-lock.yaml's release-me) would fail.
+ */
+function abortIfLockfileMismatch(monorepoRootDir: string) {
+  const lockfile = readFile(path.join(monorepoRootDir, 'pnpm-lock.yaml'))
+  if (lockfile === null) return
+  const { name, version } = JSON.parse(readFile(path.join(thisPackageRootDir, 'package.json'))!) as {
+    name: string
+    version: string
+  }
+  // `@brillout/release-me@0.5.11` (or `/@brillout/release-me/0.5.11` in older lockfiles). None if it's linked (e.g. `link:` while developing release-me).
+  const pattern = new RegExp(`${name}[@/](\\d[^\\s'"():_]*)`, 'g')
+  const lockfileVersions = new Set(Array.from(lockfile.matchAll(pattern), (match) => match[1]))
+  if (lockfileVersions.size === 0 || lockfileVersions.has(version)) return
+  throw new Error(
+    pc.red(
+      pc.bold(
+        `Release aborted, because the installed release-me (${version}) isn't the one of pnpm-lock.yaml (${[
+          ...lockfileVersions,
+        ].join(', ')}): run ${pc.bold('$ pnpm install')}, then release again.`,
+      ),
+    ),
+  )
 }
 
 /** The workflow files of release-me that the repository has (also under their old name) */
