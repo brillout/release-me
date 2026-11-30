@@ -40,7 +40,6 @@ jobs:
           # - Otherwise: the pushed tag, or the commit of "Use workflow from"
           ref: ${{ inputs.ref }}
       - uses: pnpm/action-setup@v6
-      # Doesn't need the dependencies' install scripts, which can stall the run (e.g. a `playwright-chromium` stuck downloading its browser)
       - run: pnpm install --ignore-scripts
       - run: pnpm exec release-me ci-publish
         env:
