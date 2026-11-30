@@ -1,3 +1,23 @@
+## [0.5.12](https://github.com/brillout/release-me/compare/v0.5.11...v0.5.12) (2026-11-30)
+
+
+### Bug Fixes
+
+* clarify how to re-publish a stable release in the input `ref`'s description ([#39](https://github.com/brillout/release-me/issues/39)) ([d83645c](https://github.com/brillout/release-me/commit/d83645c8e9a6abae58642a25f32bec267196726a))
+* improve workflows ([fc06176](https://github.com/brillout/release-me/commit/fc061764f2256fd71c7973e6236266e3b406e671))
+* imrpove & stablize workflow files ([586812d](https://github.com/brillout/release-me/commit/586812d02ece565ba8015b7b311a96a946261568))
+* release-me commit messages start with `release-me:` ([#36](https://github.com/brillout/release-me/issues/36)) ([663efb7](https://github.com/brillout/release-me/commit/663efb77d4c73cf47bd230e8353af0045feace62))
+* the GitHub Actions use the latest Node.js LTS ([#37](https://github.com/brillout/release-me/issues/37)) ([af8cdae](https://github.com/brillout/release-me/commit/af8cdaea62cc83b708eaac0373eada738b004bd5))
+* the package field's error message refers to the fields by their new labels ([#42](https://github.com/brillout/release-me/issues/42)) ([fb47440](https://github.com/brillout/release-me/commit/fb4744010d52fdd05e40bdf5a0ea6534fa342dec))
+* update & stablize workflow files ([64a20a3](https://github.com/brillout/release-me/commit/64a20a30f91a9f26aafef4dea85d2a6ad32a134b))
+
+
+### Features
+
+* releases update and commit outdated workflow files instead of aborting ([#34](https://github.com/brillout/release-me/issues/34)) ([bef6539](https://github.com/brillout/release-me/commit/bef653948e51a95d1a3d3972df9d62faec3e7d00))
+
+
+
 ## [0.5.11](https://github.com/brillout/release-me/compare/v0.5.10...v0.5.11) (2026-11-29)
 
 
