@@ -158,7 +158,7 @@ async function commitChanges(monorepoRootDir: string, changes: WriteResult[], ot
     : changes.length > 0
       ? '@brillout/release-me: update GitHub Action'
       : // Only package.json changes (the workflow files are up-to-date)
-        'chore: set up release-me'
+        '@brillout/release-me: set up'
   await run(['git', 'add', '--', ...filePaths], { cwd: monorepoRootDir })
   // Only commit these files (`$ git commit -- <file>` ignores other staged changes)
   await run(['git', 'commit', '--quiet', '-m', commitMessage, '--', ...filePaths], { cwd: monorepoRootDir })
