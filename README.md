@@ -177,6 +177,11 @@ To set it up, run the following command which will create a `.github/workflows/r
 pnpm exec release-me init --github
 ```
 
+> [!NOTE]
+> It's a full sync: it doesn't only create GitHub Releases, it also:
+> - Updates the ones who differ from CHANGELOG.md (overwriting any edits)
+> - Deletes the ones who aren't in CHANGELOG.md anymore
+
 <details>
 <summary>Debug commands</summary>
 
@@ -186,7 +191,7 @@ Preview the changes without making them:
 pnpm exec release-me generate-github-releases --dry-run
 ```
 
-Sync only some packages (by name or directory):
+Generate GitHub Releases only for some packages (by name or directory):
 
 ```shell
 pnpm exec release-me generate-github-releases some-package packages/another-package
