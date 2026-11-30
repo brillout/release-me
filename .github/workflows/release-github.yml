@@ -1,6 +1,6 @@
-# Keeps GitHub Releases in sync with CHANGELOG.md
-# - By pushing a CHANGELOG.md change to main, or
-# - by pressing the "Run workflow" button.
+# Generates GitHub Releases from CHANGELOG.md file(s)
+# - When pushing a CHANGELOG.md change to `main`
+# - When pressing the "Run workflow" button.
 
 # DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`.
 
@@ -11,7 +11,6 @@ on:
     branches:
       - main
     paths:
-      # Any CHANGELOG.md — at the repo root or nested (e.g. packages/some-package/CHANGELOG.md).
       - 'CHANGELOG.md'
       - '**/CHANGELOG.md'
   workflow_dispatch:
@@ -20,11 +19,9 @@ permissions:
   contents: read
 
 # Serialize runs: two quick CHANGELOG.md pushes would otherwise race to create the same release
-# (the loser fails with 422 already_exists). Don't cancel an in-progress run — let a backfill finish.
 concurrency:
   group: sync-github-releases
   cancel-in-progress: false
-  # Keep every pending run: by default, a new pending run cancels the older one, whose packages (a push only syncs the packages whose CHANGELOG.md it changes) would then not be synced
   queue: max
 
 jobs:
