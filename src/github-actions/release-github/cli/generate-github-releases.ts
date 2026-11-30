@@ -1,6 +1,6 @@
-export { githubReleaseSync }
+export { generateGithubReleases }
 
-// `$ pnpm exec release-me github-release-sync` keeps GitHub Releases in sync with CHANGELOG.md, see https://github.com/brillout/release-me#github-action-github-release
+// `$ pnpm exec release-me generate-github-releases` keeps GitHub Releases in sync with CHANGELOG.md, see https://github.com/brillout/release-me#github-action-github-release
 // - It creates any missing release, rewrites any whose notes have drifted from the changelog, and deletes any whose version is no longer in the changelog.
 // - CHANGELOG.md is the source of truth: GitHub Releases are completely derived from it.
 // - Run by the GitHub Action .github/workflows/release-github.yml (see ../../workflowFiles.ts), or locally (e.g. with --dry-run).
@@ -16,13 +16,16 @@ import {
   getRepo,
 } from '../utils/github-env.ts'
 import { isWorkflowFileUpToDate, releaseGitHubWorkflowFile } from '../../workflowFiles.ts'
-import { githubReleaseSyncCommand } from '../../commands.ts'
+import { generateGithubReleasesCommand } from '../../commands.ts'
 import { fail } from '../../utils/fail.ts'
 import { getRunWorkflowCta, getWorkflowLink } from '../../utils/workflowLink.ts'
 import { getMonorepoRootDir } from '../../../releaseMe.ts'
 import { highlightCommand, logDetail } from '../../../utils.ts'
 
-async function githubReleaseSync({ packageArgs, dryRun }: { packageArgs: string[]; dryRun: boolean }): Promise<void> {
+async function generateGithubReleases({
+  packageArgs,
+  dryRun,
+}: { packageArgs: string[]; dryRun: boolean }): Promise<void> {
   // The directories passed as arguments are relative to where the command is run
   const cwd = process.cwd()
   const monorepoRootDir = await getMonorepoRootDir()
@@ -68,7 +71,7 @@ function warnSkipped(skippedReleaseTags: string[]): void {
   )} differs from the current one`
   if (process.env.GITHUB_ACTIONS) {
     const msg = `Skipped the GitHub Releases ${releases}: their git tags are missing, and the GitHub Action isn't allowed to create them (${cause}, which the GitHub Action can't get). Create them from your machine instead (once): run ${pc.cyan(
-      githubReleaseSyncCommand,
+      generateGithubReleasesCommand,
     )} ${logDetail('if GitHub refuses your token too, run $ gh auth refresh -s workflow first')}.`
     // Shown as a warning annotation of the run (annotations don't render colors)
     console.log(`::warning::${pc.rm(msg)}`)
@@ -79,7 +82,7 @@ function warnSkipped(skippedReleaseTags: string[]): void {
       `Skipped the GitHub Releases ${releases}: their git tags are missing, and your token isn't allowed to create them (${cause}). Run ${pc.cyan(
         '$ gh auth refresh -s workflow',
       )} (or give ${pc.bold('GITHUB_TOKEN')} the ${pc.bold('Workflows')} permission), then re-run ${pc.cyan(
-        githubReleaseSyncCommand,
+        generateGithubReleasesCommand,
       )}.`,
     ),
   )

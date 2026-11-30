@@ -15,7 +15,7 @@ export type { TrustedPublisher }
 //   user can let npm skip 2FA for the next 5 minutes).
 // - The package must already be on npm.
 // - A new trusted publisher must publish within 2 days, otherwise it expires.
-// - It can't enable "Allow npm dist-tag" (which only removes the dist-tag `commit` of commit releases, see ./cli/ci-publish.ts).
+// - It can't enable "Allow npm dist-tag" (which only removes the dist-tag `commit` of commit releases, see ./cli/workflow-release-npm.ts).
 // Whether the connection is in use, according to npm's registry (no login needed): see ./npmRegistry.ts
 
 import pc from '@brillout/picocolors'

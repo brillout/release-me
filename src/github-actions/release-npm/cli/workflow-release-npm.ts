@@ -1,6 +1,6 @@
-export { ciPublish }
+export { workflowReleaseNpm }
 
-// `$ pnpm exec release-me ci-publish`, run by the GitHub Action (see ../../workflowFiles.ts), builds the released packages and publishes them to npm.
+// `$ pnpm exec release-me workflow-release-npm`, run by the GitHub Action (see ../../workflowFiles.ts), builds the released packages and publishes them to npm.
 
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -29,7 +29,7 @@ import {
   type ReleaseMePackage,
 } from '../../../releaseMe.ts'
 
-async function ciPublish() {
+async function workflowReleaseNpm() {
   const monorepoRootDir = await getMonorepoRootDir()
   // E.g. after upgrading release-me without re-running `$ pnpm exec release-me init`
   if (!isWorkflowFileUpToDate(monorepoRootDir, releaseNpmWorkflowFile)) fail(releaseNpmWorkflowFile.outdated)

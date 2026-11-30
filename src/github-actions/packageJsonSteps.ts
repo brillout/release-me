@@ -48,7 +48,7 @@ async function getInstallSteps(monorepoRootDir: string, filesMonorepo: Files): P
   const lockfilePath = getLockfilePath(monorepoRootDir)
   const name = pc.cyan(thisPackageName)
 
-  // The GitHub Action runs release-me from the root (`$ pnpm exec release-me ci-publish`)
+  // The GitHub Action runs release-me from the root (`$ pnpm exec release-me workflow-release-npm`)
   const { packageJson: rootPackageJson, packageJsonPath: rootPackageJsonPath } = getPackageJson(monorepoRootDir)
   if (!rootPackageJson.devDependencies?.[thisPackageName] && !rootPackageJson.dependencies?.[thisPackageName]) {
     const fileName = pc.bold(path.relative(monorepoRootDir, rootPackageJsonPath))
@@ -135,7 +135,7 @@ async function resolvePrivatePackages(
           return true
         },
         manual: null,
-        // ci-publish aborts otherwise
+        // workflow-release-npm aborts otherwise
         requiredByGitHubAction: `${name} to be public`,
       })
     } else {

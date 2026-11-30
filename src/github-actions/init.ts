@@ -7,7 +7,7 @@ export { init }
 
 import * as fs from 'fs'
 import pc from '@brillout/picocolors'
-import { githubReleaseSync } from './release-github/cli/github-release-sync.ts'
+import { generateGithubReleases } from './release-github/cli/generate-github-releases.ts'
 import { getGitHubToken } from './release-github/utils/github-env.ts'
 import {
   getCommitReleaseStep,
@@ -19,7 +19,7 @@ import {
 import { getPublishingStatus, type PublishingStatus } from './release-npm/npmRegistry.ts'
 import { getNpmUnavailableReason } from './release-npm/npmTrust.ts'
 import { getDeleteTrustedPublisherManual, getTrustedPublisherManual } from './release-npm/trustedPublisher.ts'
-import { githubReleaseSyncCommand, initCommand, npmConnectionCommand } from './commands.ts'
+import { generateGithubReleasesCommand, initCommand, npmConnectionCommand } from './commands.ts'
 import {
   assertPnpm,
   getInstallSteps,
@@ -211,16 +211,18 @@ async function getPushStep(monorepoRootDir: string, repo: string | null, willCom
 
 async function getGitHubReleaseSyncStep(): Promise<Step> {
   return {
-    label: `Create the GitHub Releases of CHANGELOG.md ${pc.dim(`(one per version, ${githubReleaseSyncCommand})`)}`,
+    label: `Create the GitHub Releases of CHANGELOG.md ${pc.dim(
+      `(one per version, ${generateGithubReleasesCommand})`,
+    )}`,
     notPossibleReason: (await getGitHubToken())
       ? null
       : `the environment variable ${pc.bold('GITHUB_TOKEN')} isn't set and the GitHub CLI ${pc.cyan(
           'gh',
         )} isn't logged in: run ${highlightCommand('$ gh auth login')}`,
     run: async () => {
-      logCommand(githubReleaseSyncCommand)
+      logCommand(generateGithubReleasesCommand)
       try {
-        await githubReleaseSync({ packageArgs: [], dryRun: false })
+        await generateGithubReleases({ packageArgs: [], dryRun: false })
         return true
       } catch (err) {
         console.log(err instanceof Error ? err.message : err)
@@ -228,7 +230,7 @@ async function getGitHubReleaseSyncStep(): Promise<Step> {
       }
     },
     manual: `Create the GitHub Releases of CHANGELOG.md (one per version): run ${highlightCommand(
-      githubReleaseSyncCommand,
+      generateGithubReleasesCommand,
     )}`,
   }
 }

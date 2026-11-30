@@ -3,12 +3,12 @@
 import { Argument, InvalidArgumentError, program } from 'commander'
 import pc from '@brillout/picocolors'
 import { releaseMe, type ReleaseTarget, type ReleaseType, releaseTypes } from './releaseMe.ts'
-import { githubReleaseSyncCommand } from './github-actions/commands.ts'
+import { generateGithubReleasesCommand } from './github-actions/commands.ts'
 import { DEFAULT_BRANCH } from './github-actions/utils/git.ts'
 import { init } from './github-actions/init.ts'
 import { npmConnection } from './github-actions/npmConnection.ts'
-import { ciPublish } from './github-actions/release-npm/cli/ci-publish.ts'
-import { githubReleaseSync } from './github-actions/release-github/cli/github-release-sync.ts'
+import { workflowReleaseNpm } from './github-actions/release-npm/cli/workflow-release-npm.ts'
+import { generateGithubReleases } from './github-actions/release-github/cli/generate-github-releases.ts'
 import { githubReleaseDeleteAll } from './github-actions/release-github/cli/github-release-delete-all.ts'
 
 program
@@ -62,11 +62,11 @@ program
   .action(npmConnection)
 
 // Run by the GitHub Action (see ./github-actions/workflowFiles.ts)
-program.command('ci-publish', { hidden: true }).action(ciPublish)
+program.command('workflow-release-npm', { hidden: true }).action(workflowReleaseNpm)
 
 // Run by the GitHub Action (see ./github-actions/workflowFiles.ts), and locally to preview or backfill
 program
-  .command('github-release-sync')
+  .command('generate-github-releases')
   .description(
     `Create, update, and delete GitHub Releases so that they match CHANGELOG.md (see ${pc.underline(
       'https://github.com/brillout/release-me#github-action-github-release',
@@ -75,14 +75,14 @@ program
   .argument('[packages...]', 'the packages to sync, by name or directory (default: all packages)')
   .option('--dry-run', 'only log the changes, without making them')
   .action(async (packageArgs: string[], options: { dryRun?: true }) => {
-    await githubReleaseSync({ packageArgs, dryRun: !!options.dryRun })
+    await generateGithubReleases({ packageArgs, dryRun: !!options.dryRun })
   })
 
 program
   .command('github-release-delete-all')
   .description(
     `⚠️  Delete all GitHub Releases of the repository (CHANGELOG.md and Git tags are kept: ${pc.bold(
-      githubReleaseSyncCommand,
+      generateGithubReleasesCommand,
     )} re-creates them).`,
   )
   .option('--dry-run', 'only log the deletions, without making them')

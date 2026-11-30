@@ -61,13 +61,13 @@ function getWorkflowFilePath(fileName: string) {
 const releaseNpmWorkflowFile = getWorkflowFile(
   'release-npm.yml',
   'npm',
-  'pnpm exec release-me ci-publish',
+  'pnpm exec release-me workflow-release-npm',
   'release.yml',
 )
 const releaseGitHubWorkflowFile = getWorkflowFile(
   'release-github.yml',
   'github',
-  'pnpm exec release-me github-release-sync',
+  'pnpm exec release-me generate-github-releases',
 )
 const workflowFiles = [releaseNpmWorkflowFile, releaseGitHubWorkflowFile]
 
