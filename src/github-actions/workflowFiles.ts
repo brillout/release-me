@@ -92,10 +92,13 @@ function abortIfWorkflowFilesOutdated(monorepoRootDir: string) {
   if (outdated) abortOutdated(outdated)
 }
 
-/** Updates and commits the outdated workflow files. The Git repository mustn't have uncommitted changes. */
-async function updateWorkflowFiles(monorepoRootDir: string) {
+/**
+ * Updates and commits the outdated workflow files. The Git repository mustn't have uncommitted changes.
+ * @returns Whether it committed an update
+ */
+async function updateWorkflowFiles(monorepoRootDir: string): Promise<boolean> {
   const outdated = getWorkflowFilesOutdated(monorepoRootDir)
-  if (outdated.length === 0) return
+  if (outdated.length === 0) return false
   // Under its old name: `$ pnpm exec release-me init` renames it, which also requires updating npm's trusted publisher
   const old = outdated.find((workflowFile) => getWorkflowFileOld(monorepoRootDir, workflowFile))
   if (old) abortOutdated(old)
@@ -109,6 +112,7 @@ async function updateWorkflowFiles(monorepoRootDir: string) {
   // Only commit these files (`$ git commit -- <file>` ignores other staged changes)
   await run(['git', 'commit', '--quiet', '-m', commitMessage, '--', ...filePaths], { cwd: monorepoRootDir })
   console.log(`Committed ${pc.dim(`(${commitMessage})`)}`)
+  return true
 }
 
 /**
