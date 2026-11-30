@@ -26,7 +26,7 @@ import pc from '@brillout/picocolors'
 
 import { initCommand } from './commands.ts'
 import { logTitle, run } from '../utils.ts'
-import { getCurrentBranch } from './utils/git.ts'
+import { DEFAULT_BRANCH, getCurrentBranch } from './utils/git.ts'
 
 type WorkflowFile = {
   fileName: string
@@ -130,7 +130,7 @@ async function updateWorkflowFilesForStableRelease(monorepoRootDir: string) {
  * files only on main, and doesn't push it. The Git repository mustn't have uncommitted changes.
  */
 async function updateWorkflowFilesForCommitRelease(monorepoRootDir: string) {
-  if ((await getCurrentBranch(monorepoRootDir)) !== 'main') {
+  if ((await getCurrentBranch(monorepoRootDir)) !== DEFAULT_BRANCH) {
     abortIfWorkflowFilesOutdated(monorepoRootDir)
     return
   }

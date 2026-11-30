@@ -4,6 +4,7 @@ import { Argument, InvalidArgumentError, program } from 'commander'
 import pc from '@brillout/picocolors'
 import { releaseMe, type ReleaseTarget, type ReleaseType, releaseTypes } from './releaseMe.ts'
 import { githubReleaseSyncCommand } from './github-actions/commands.ts'
+import { DEFAULT_BRANCH } from './github-actions/utils/git.ts'
 import { init } from './github-actions/init.ts'
 import { npmConnection } from './github-actions/npmConnection.ts'
 import { ciPublish } from './github-actions/release-npm/cli/ci-publish.ts'
@@ -20,7 +21,7 @@ program
   .addArgument(new Argument('<release-target>').argParser(parseReleaseTarget))
   .option(
     '--force',
-    "skip validation — release even in unexpected situations (e.g. if the release contains no CHANGELOG.md entry, or if HEAD isn't up-to-date with origin/main)",
+    `skip validation — release even in unexpected situations (e.g. if the release contains no CHANGELOG.md entry, or if HEAD isn't up-to-date with origin/${DEFAULT_BRANCH})`,
   )
   .option('--yes', 'skip confirmation — release without prompting the user to confirm the release')
   .addHelpText(
