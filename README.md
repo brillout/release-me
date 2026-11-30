@@ -181,8 +181,7 @@ pnpm exec release-me init --github
 > **It's a full sync**: it doesn't only create GitHub Releases, it also:
 > - Updates the ones who differ from CHANGELOG.md (overwriting any edits)
 > - Deletes the ones who aren't in CHANGELOG.md anymore
-
-> [!NOTE]
+>
 > `CHANGELOG.md` is the source of truth: **upon each push of a `CHANGELOG.md` change to `main`, GitHub Releases are created, updated, and deleted to match exactly `CHANGELOG.md`**. Always edit `CHANGELOG.md` instead of a GitHub Release: the next sync overwrites any edit made to a GitHub Release.
 
 > [!NOTE]
