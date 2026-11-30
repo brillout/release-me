@@ -154,9 +154,9 @@ async function commitChanges(monorepoRootDir: string, changes: WriteResult[], ot
   ]
   if (filePaths.length === 0) return true
   const commitMessage = changes.some(({ status }) => status === 'created')
-    ? 'ci: set up release-me GitHub Action'
+    ? 'release-me: set up GitHub Action'
     : changes.length > 0
-      ? 'ci: update release-me GitHub Action'
+      ? 'release-me: update GitHub Action'
       : // Only package.json changes (the workflow files are up-to-date)
         'chore: set up release-me'
   await run(['git', 'add', '--', ...filePaths], { cwd: monorepoRootDir })
