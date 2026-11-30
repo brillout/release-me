@@ -9,14 +9,14 @@ import { init } from './github-actions/init.ts'
 import { npmConnection } from './github-actions/npmConnection.ts'
 import { workflowReleaseNpm } from './github-actions/release-npm/cli/workflow-release-npm.ts'
 import { generateGithubReleases } from './github-actions/release-github/cli/generate-github-releases.ts'
-import { githubReleaseDeleteAll } from './github-actions/release-github/cli/github-release-delete-all.ts'
+import { deleteAllGithubReleases } from './github-actions/release-github/cli/delete-all-github-releases.ts'
 
 program
   .name('release-me')
   .usage('[options] <release-target>')
   .showHelpAfterError()
   .allowExcessArguments(false)
-  // The options after a command are the command's (e.g. `$ release-me github-release-delete-all --yes`), not the program's
+  // The options after a command are the command's (e.g. `$ release-me delete-all-github-releases --yes`), not the program's
   .enablePositionalOptions()
   .addArgument(new Argument('<release-target>').argParser(parseReleaseTarget))
   .option(
@@ -79,7 +79,7 @@ program
   })
 
 program
-  .command('github-release-delete-all')
+  .command('delete-all-github-releases')
   .description(
     `⚠️  Delete all GitHub Releases of the repository (CHANGELOG.md and Git tags are kept: ${pc.bold(
       generateGithubReleasesCommand,
@@ -88,7 +88,7 @@ program
   .option('--dry-run', 'only log the deletions, without making them')
   .option('--yes', 'skip confirmation')
   .action(async (options: { dryRun?: true; yes?: true }) => {
-    await githubReleaseDeleteAll({ dryRun: !!options.dryRun, yes: !!options.yes })
+    await deleteAllGithubReleases({ dryRun: !!options.dryRun, yes: !!options.yes })
   })
 
 await program.parseAsync()
