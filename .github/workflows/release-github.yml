@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: lts/*
       - uses: actions/checkout@v7
         with:
           # All commits and tags: release dates and the commits of missing tags are read from the Git history
