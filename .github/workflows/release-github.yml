@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   sync_github_releases:
-    # The default branch's CHANGELOG.md is the source of truth: syncing another branch's (selected in "Use workflow from") would delete the releases it doesn't have
+    # Only the default branch's CHANGELOG.md is the source of truth
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     permissions:
