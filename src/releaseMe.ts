@@ -41,8 +41,8 @@ import {
 import {
   publishesViaGitHubAction,
   releaseNpmWorkflowFile,
-  updateWorkflowFiles,
   updateWorkflowFilesForCommitRelease,
+  updateWorkflowFilesForStableRelease,
 } from './github-actions/workflowFiles.ts'
 import * as path from 'path'
 /*
@@ -120,8 +120,8 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
   // No uncommitted changes => we can safely use `$ git reset` => we can enable cleaning (i.e. reverting the release).
   cleanEnabled = commitHashBegin
 
-  // A stable release is on main and up-to-date with origin/main (see abortIfNotLatestMainCommit(), unless --force): it pushes the commit that updates the workflow files (if they're outdated) along with the release commit, and reverting the release reverts it
-  if (!isCommitRelease) await updateWorkflowFiles(monorepoRootDir)
+  // After enabling cleaning: reverting a stable release also reverts the update of the workflow files
+  if (!isCommitRelease) await updateWorkflowFilesForStableRelease(monorepoRootDir)
 
   // =============
   // Apply changes

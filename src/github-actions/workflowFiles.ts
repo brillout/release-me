@@ -3,8 +3,8 @@ export { isWorkflowFileUpToDate }
 export { publishesViaGitHubAction }
 export { releaseGitHubWorkflowFile }
 export { releaseNpmWorkflowFile }
-export { updateWorkflowFiles }
 export { updateWorkflowFilesForCommitRelease }
+export { updateWorkflowFilesForStableRelease }
 export { writeWorkflowFiles }
 export type { WorkflowFile }
 export type { WorkflowFileOptions }
@@ -94,7 +94,7 @@ function abortIfWorkflowFilesOutdated(monorepoRootDir: string) {
 }
 
 /**
- * Updates and commits the outdated workflow files (a stable release pushes the commit along with the release commit). The Git repository mustn't have uncommitted changes.
+ * Updates and commits the outdated workflow files. The Git repository mustn't have uncommitted changes.
  * @returns Whether it committed an update
  */
 async function updateWorkflowFiles(monorepoRootDir: string): Promise<boolean> {
@@ -114,6 +114,15 @@ async function updateWorkflowFiles(monorepoRootDir: string): Promise<boolean> {
   await run(['git', 'commit', '--quiet', '-m', commitMessage, '--', ...filePaths], { cwd: monorepoRootDir })
   console.log(`Committed ${pc.dim(`(${commitMessage})`)}`)
   return true
+}
+
+/**
+ * A stable release is on main and up-to-date with origin/main (see abortIfNotLatestMainCommit(), unless --force): it
+ * pushes the commit that updates the workflow files along with the release commit. The Git repository mustn't have
+ * uncommitted changes.
+ */
+async function updateWorkflowFilesForStableRelease(monorepoRootDir: string) {
+  await updateWorkflowFiles(monorepoRootDir)
 }
 
 /**
