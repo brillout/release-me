@@ -1,12 +1,12 @@
 # Publishes to npm
-# - By pushing a release tag, or
-# - by pressing the "Run workflow" button.
+# - When pushing a release tag
+# - When pressing the "Run workflow" button
 
 # Security notes:
-# - ONLY RELEASE COMMITS YOU TRUST (e.g. review a pull request before commit-releasing it): a malicious commit can hijack the GitHub Action and push a malicious stable release.
-# - ANYONE WITH WRITE ACCESS CAN PUBLISH: only give repository write access to people you trust.
+# - ONLY RELEASE COMMITS YOU TRUST (e.g. review a pull request before commit-releasing it): a malicious commit can hijack the GitHub Action and push a malicious stable release
+# - ANYONE WITH WRITE ACCESS CAN PUBLISH: only give repository write access to people you trust
 
-# DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`.
+# DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`
 
 name: Release Npm
 on:

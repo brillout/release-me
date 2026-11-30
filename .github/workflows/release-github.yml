@@ -1,12 +1,12 @@
 # Generates GitHub Releases from CHANGELOG.md file(s)
 # - When pushing a CHANGELOG.md change to `main`
-# - When pressing the "Run workflow" button.
+# - When pressing the "Run workflow" button
 
-# It's a full sync: it doesn't only create GitHub Releases, it also
-# - Updates the ones whose notes differ from CHANGELOG.md (edits made on GitHub are overwritten)
-# - Deletes the ones of versions that aren't in CHANGELOG.md anymore
+# It's a full sync: it doesn't only create GitHub Releases, it also:
+# - Updates the ones who differs from CHANGELOG.md (overwriting any edits)
+# - Deletes the ones who aren't in CHANGELOG.md anymore
 
-# DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`.
+# DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`
 
 name: Release GitHub
 
@@ -26,12 +26,10 @@ permissions:
 concurrency:
   group: sync-github-releases
   cancel-in-progress: false
-  # Keep all pending runs: each run only syncs the packages whose CHANGELOG.md changed
   queue: max
 
 jobs:
   sync_github_releases:
-    # Only the default branch's CHANGELOG.md is the source of truth
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     permissions:
