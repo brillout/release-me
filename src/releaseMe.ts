@@ -83,7 +83,6 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   await abortIfUncommitedChanges(monorepoRootDir)
 
-  // Before getting the commit hash: a commit release on main releases the commit that updates the outdated workflow files
   if (args.releaseTarget === 'commit') await updateWorkflowFilesForCommitRelease(monorepoRootDir)
 
   const { packageName, packageJsonPath } = getPackageName(packageRootDir)
@@ -120,7 +119,6 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
   // No uncommitted changes => we can safely use `$ git reset` => we can enable cleaning (i.e. reverting the release).
   cleanEnabled = commitHashBegin
 
-  // After enabling cleaning: reverting a stable release also reverts the update of the workflow files
   if (!isCommitRelease) await updateWorkflowFilesForStableRelease(monorepoRootDir)
 
   // =============
