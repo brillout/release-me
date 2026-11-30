@@ -108,7 +108,7 @@ async function updateWorkflowFiles(monorepoRootDir: string): Promise<boolean> {
   for (const { workflowFile } of writeWorkflowFiles(monorepoRootDir, outdated)) {
     console.log(`Updated ${pc.bold(workflowFile.filePath)}`)
   }
-  const commitMessage = 'ci: update release-me GitHub Action'
+  const commitMessage = 'release-me: update GitHub Action'
   const filePaths = outdated.map(({ filePath }) => filePath)
   // Only commit these files (`$ git commit -- <file>` ignores other staged changes)
   await run(['git', 'commit', '--quiet', '-m', commitMessage, '--', ...filePaths], { cwd: monorepoRootDir })
