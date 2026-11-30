@@ -37,7 +37,7 @@ async function workflowReleaseNpm() {
   const releaseTag = getEnv('RELEASE_TAG')
   const isCommitRelease = !releaseTag
   // The input `commit_release__package_name` (commit release only, empty: all packages)
-  const selectedPackage = getEnv('SELECTED_PACKAGE')
+  const selectedPackage = getEnv('COMMIT_RELEASE__PACKAGE_NAME')
   if (!isCommitRelease && selectedPackage) {
     fail(
       `The package field (${selectedPackage}) is only for commit releases, but this run re-publishes the stable release ${releaseTag} (the tag selected in "Use workflow from"). To re-publish ${releaseTag}, run the workflow again with an empty package field. To commit-release ${selectedPackage} instead, run it again with ${releaseTag} in the commit field.`,

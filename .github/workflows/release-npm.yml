@@ -46,4 +46,4 @@ jobs:
           # - Stable release: the release tag (pushed, or selected in "Use workflow from" with an empty input `commit_release__commit_ref`)
           # - Commit release: empty
           RELEASE_TAG: ${{ github.ref_type == 'tag' && !inputs.commit_release__commit_ref && github.ref_name || '' }}
-          SELECTED_PACKAGE: ${{ inputs.commit_release__package_name }}
+          COMMIT_RELEASE__PACKAGE_NAME: ${{ inputs.commit_release__package_name }}
