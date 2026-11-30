@@ -35,7 +35,7 @@ jobs:
           node-version: lts/*
       - uses: actions/checkout@v7
         with:
-          # Checks out the released commit:
+          # Checks out the commit to be released:
           # - The input `ref`, if set
           # - Otherwise: the pushed tag, or the commit of "Use workflow from"
           ref: ${{ inputs.ref }}
