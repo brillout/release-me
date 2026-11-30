@@ -183,7 +183,7 @@ pnpm exec release-me init --github
 > `CHANGELOG.md` is the source of truth, so always edit it instead of GitHub Releases.
 
 > [!NOTE]
-> It's automatically run upon each push of a `CHANGELOG.md` change to `main`.
+> It's automatically run whenever a `CHANGELOG.md` change is pushed to `main`.
 
 > [!NOTE]
 > It's optional: omit/remove the GitHub Action to opt out of this feature.
