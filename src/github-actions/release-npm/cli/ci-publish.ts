@@ -40,7 +40,7 @@ async function ciPublish() {
   const selectedPackage = getEnv('SELECTED_PACKAGE')
   if (!isCommitRelease && selectedPackage) {
     fail(
-      `The field "Package" (${selectedPackage}) is only for commit releases, but this run re-publishes the stable release ${releaseTag} (the tag selected in "Use workflow from"). To re-publish ${releaseTag}, run the workflow again with an empty "Package" field. To commit-release ${selectedPackage} instead, run it again with ${releaseTag} in the field "Commit to commit-release".`,
+      `The package field (${selectedPackage}) is only for commit releases, but this run re-publishes the stable release ${releaseTag} (the tag selected in "Use workflow from"). To re-publish ${releaseTag}, run the workflow again with an empty package field. To commit-release ${selectedPackage} instead, run it again with ${releaseTag} in the commit field.`,
     )
   }
   const filesMonorepo = await getFilesInsideDir(monorepoRootDir)
