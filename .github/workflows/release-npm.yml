@@ -41,7 +41,7 @@ jobs:
           ref: ${{ inputs.commit_release__commit_ref }}
       - uses: pnpm/action-setup@v6
       - run: pnpm install --ignore-scripts
-      - run: pnpm exec release-me ci-publish
+      - run: pnpm exec release-me workflow-release-npm
         env:
           # - Stable release: the release tag (pushed, or selected in "Use workflow from" with an empty input `commit_release__commit_ref`)
           # - Commit release: empty

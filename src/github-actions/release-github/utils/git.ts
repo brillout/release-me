@@ -1,4 +1,4 @@
-// Paths are relative to the repository root (the current working directory, see githubReleaseSync())
+// Paths are relative to the repository root (the current working directory, see generateGithubReleases())
 
 export { gitTagExists }
 export { findReleaseCommit }

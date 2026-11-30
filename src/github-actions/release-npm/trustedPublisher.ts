@@ -19,7 +19,7 @@ function getTrustedPublisherSteps(packageNames: string[], repo: string | null): 
     ['Repository', repoName ?? '<repo>'],
     ['Workflow filename', releaseNpmWorkflowFile.fileName],
     ['Allow npm publish', '✅'],
-    // `$ npm dist-tag rm` removes the dist-tag that `$ npm publish` requires for commit releases (see ./cli/ci-publish.ts)
+    // `$ npm dist-tag rm` removes the dist-tag that `$ npm publish` requires for commit releases (see ./cli/workflow-release-npm.ts)
     ['Allow npm dist-tag', '✅'],
   ] as const
   for (const [label, value] of fields) {

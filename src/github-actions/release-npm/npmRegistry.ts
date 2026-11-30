@@ -13,7 +13,7 @@ import { releaseNpmWorkflowFile } from '../workflowFiles.ts'
 // The registry of trusted publishing
 const REGISTRY = 'https://registry.npmjs.org'
 const REGISTRY_TIMEOUT = 10_000
-// The dist-tags of the versions that release-npm.yml publishes (`commit`: unless npm let it remove it, see ./cli/ci-publish.ts)
+// The dist-tags of the versions that release-npm.yml publishes (`commit`: unless npm let it remove it, see ./cli/workflow-release-npm.ts)
 const DIST_TAGS = ['latest', 'commit']
 
 type ProvenanceWorkflow = { repository?: string; path?: string }
@@ -44,7 +44,7 @@ async function getPublishingStatus(packageName: string, repo: string): Promise<P
     let otherWorkflow: ProvenanceWorkflow | null = null
     if (isPublishedByTrustedPublisher(release)) {
       const attestationsUrl = release.dist?.attestations?.provenance && release.dist.attestations.url
-      // Commit releases don't have provenance (see ./cli/ci-publish.ts)
+      // Commit releases don't have provenance (see ./cli/workflow-release-npm.ts)
       if (!attestationsUrl) return { status: 'in-use', version, workflow: null }
       const attestations = await fetchJson(attestationsUrl)
       const workflow = attestations && getProvenanceWorkflow(attestations)

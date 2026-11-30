@@ -183,16 +183,16 @@ pnpm exec release-me init --github
 Preview the changes without making them:
 
 ```shell
-pnpm exec release-me github-release-sync --dry-run
+pnpm exec release-me generate-github-releases --dry-run
 ```
 
 Sync only some packages (by name or directory):
 
 ```shell
-pnpm exec release-me github-release-sync some-package packages/another-package
+pnpm exec release-me generate-github-releases some-package packages/another-package
 ```
 
-Delete all GitHub Releases of the repository (`CHANGELOG.md` and Git tags are kept, so that `github-release-sync` can re-create them):
+Delete all GitHub Releases of the repository (`CHANGELOG.md` and Git tags are kept, so that `generate-github-releases` can re-create them):
 
 ```shell
 pnpm exec release-me github-release-delete-all
@@ -205,7 +205,7 @@ Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else
 For the first sync, you can manually trigger it by running:
 
 ```shell
-pnpm exec release-me github-release-sync
+pnpm exec release-me generate-github-releases
 ```
 
 > [!NOTE]
