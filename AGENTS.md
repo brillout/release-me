@@ -1,0 +1,2 @@
+- The project is only used internally, it has zero external users
+  - Breaking changes aren't a problem => prefer clean code over backwards compatibility
