@@ -83,8 +83,12 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   await abortIfUncommitedChanges(monorepoRootDir)
 
-  // A commit release can be on any branch and its commit doesn't have to be pushed: it doesn't commit & push the update of the workflow files (a stable release does, see below)
-  if (args.releaseTarget === 'commit') abortIfWorkflowFilesOutdated(monorepoRootDir)
+  // A commit release can be on any branch and its commit doesn't have to be pushed: it commits the update of the workflow
+  // files only on main (and releases that commit), without pushing it (a stable release also pushes it, see below)
+  if (args.releaseTarget === 'commit') {
+    if ((await getBranchName()) === 'main') await updateWorkflowFiles(monorepoRootDir)
+    else abortIfWorkflowFilesOutdated(monorepoRootDir)
+  }
 
   const { packageName, packageJsonPath } = getPackageName(packageRootDir)
 

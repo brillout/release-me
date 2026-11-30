@@ -16,7 +16,7 @@ export type { WriteResult }
 // - .github/workflows/release-github.yml keeps GitHub Releases in sync with CHANGELOG.md.
 // They're copies of release-me's own workflow files (shipped in the npm package): `$ pnpm exec release-me init` creates and updates them.
 // A repository sets up both or only one of them (`$ pnpm exec release-me init --npm` or `--github`).
-// If the ones it sets up aren't copies of the installed release-me's (e.g. after upgrading release-me), stable releases update and commit them, while commit releases abort.
+// If the ones it sets up aren't copies of the installed release-me's (e.g. after upgrading release-me), releases update and commit them (stable releases also push the commit), except commit releases on a branch other than main, which abort.
 
 import * as fs from 'fs'
 import * as path from 'path'
