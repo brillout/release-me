@@ -234,11 +234,12 @@ pnpm exec release-me major           # Release a new major version (0.1.2 => 1.0
 pnpm exec release-me v0.1.5          # Release a specific version
 pnpm exec release-me commit          # Release the current commit (0.1.2-commit-ff3d6cd)
 pnpm exec release-me patch --yes     # Skip confirmation
-pnpm exec release-me patch --force   # Release even in unexpected situations (e.g. from another branch than main, or without CHANGELOG.md entry)
+pnpm exec release-me patch --force   # Release in unexpected situations
 ```
 
 ### Other
 
 ```shell
-pnpm exec release-me npm-connection  # Show and/or fix the npm <=> GitHub connection of each package (npm's trusted publisher)
+pnpm exec release-me npm-connection # Show and/or fix the npm <=> GitHub connection
+pnpm exec release-me generate-github-releases # Generate GitHub Reeases from CHANGELOG.md
 ```
