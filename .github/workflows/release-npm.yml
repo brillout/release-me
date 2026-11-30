@@ -33,10 +33,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
-      # Checks out the released commit
+      # Checks out the released commit: the input ref if set, otherwise the pushed tag or the commit of "Use workflow from"
       - uses: actions/checkout@v7
         with:
-          # Empty: the pushed tag, or the commit of "Use workflow from"
           ref: ${{ inputs.ref }}
       - uses: pnpm/action-setup@v6
       # Doesn't need the dependencies' install scripts, which can stall the run (e.g. a `playwright-chromium` stuck downloading its browser)
