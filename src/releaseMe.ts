@@ -39,10 +39,10 @@ import {
   triggerCommitRelease,
 } from './github-actions/release-npm/githubAction.ts'
 import {
-  abortIfWorkflowFilesOutdated,
   publishesViaGitHubAction,
   releaseNpmWorkflowFile,
   updateWorkflowFiles,
+  updateWorkflowFilesForCommitRelease,
 } from './github-actions/workflowFiles.ts'
 import * as path from 'path'
 /*
@@ -83,22 +83,8 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   await abortIfUncommitedChanges(monorepoRootDir)
 
-  // A commit release can be on any branch and its commit doesn't have to be pushed: it commits the update of the workflow
-  // files only on main, and doesn't push it (a stable release does, see below)
-  if (args.releaseTarget === 'commit') {
-    if ((await getBranchName()) !== 'main') abortIfWorkflowFilesOutdated(monorepoRootDir)
-    else if ((await updateWorkflowFiles(monorepoRootDir)) && viaGitHubAction) {
-      throw new Error(
-        pc.red(
-          pc.bold(
-            `Release aborted, because release-me committed the update of the outdated workflow files (see above), and the GitHub Action can only release commits that are on GitHub: run ${pc.bold(
-              '$ git push',
-            )}, then release again.`,
-          ),
-        ),
-      )
-    }
-  }
+  // Before getting the commit hash: a commit release on main releases the commit that updates the outdated workflow files
+  if (args.releaseTarget === 'commit') await updateWorkflowFilesForCommitRelease(monorepoRootDir)
 
   const { packageName, packageJsonPath } = getPackageName(packageRootDir)
 

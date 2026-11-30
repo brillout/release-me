@@ -1,10 +1,10 @@
-export { abortIfWorkflowFilesOutdated }
 export { getWorkflowFilesToInit }
 export { isWorkflowFileUpToDate }
 export { publishesViaGitHubAction }
 export { releaseGitHubWorkflowFile }
 export { releaseNpmWorkflowFile }
 export { updateWorkflowFiles }
+export { updateWorkflowFilesForCommitRelease }
 export { writeWorkflowFiles }
 export type { WorkflowFile }
 export type { WorkflowFileOptions }
@@ -26,6 +26,7 @@ import pc from '@brillout/picocolors'
 
 import { initCommand } from './commands.ts'
 import { logTitle, run } from '../utils.ts'
+import { getCurrentBranch } from './utils/git.ts'
 
 type WorkflowFile = {
   fileName: string
@@ -93,7 +94,7 @@ function abortIfWorkflowFilesOutdated(monorepoRootDir: string) {
 }
 
 /**
- * Updates and commits the outdated workflow files. The Git repository mustn't have uncommitted changes.
+ * Updates and commits the outdated workflow files (a stable release pushes the commit along with the release commit). The Git repository mustn't have uncommitted changes.
  * @returns Whether it committed an update
  */
 async function updateWorkflowFiles(monorepoRootDir: string): Promise<boolean> {
@@ -113,6 +114,29 @@ async function updateWorkflowFiles(monorepoRootDir: string): Promise<boolean> {
   await run(['git', 'commit', '--quiet', '-m', commitMessage, '--', ...filePaths], { cwd: monorepoRootDir })
   console.log(`Committed ${pc.dim(`(${commitMessage})`)}`)
   return true
+}
+
+/**
+ * A commit release can be on any branch and its commit doesn't have to be pushed: it commits the update of the workflow
+ * files only on main, and doesn't push it. The Git repository mustn't have uncommitted changes.
+ */
+async function updateWorkflowFilesForCommitRelease(monorepoRootDir: string) {
+  if ((await getCurrentBranch(monorepoRootDir)) !== 'main') {
+    abortIfWorkflowFilesOutdated(monorepoRootDir)
+    return
+  }
+  if (!(await updateWorkflowFiles(monorepoRootDir))) return
+  // A commit release that publishes locally doesn't need its commit to be on GitHub
+  if (!publishesViaGitHubAction(monorepoRootDir)) return
+  throw new Error(
+    pc.red(
+      pc.bold(
+        `Release aborted, because release-me committed the update of the outdated workflow files (see above), and the GitHub Action can only release commits that are on GitHub: run ${pc.bold(
+          '$ git push',
+        )}, then release again.`,
+      ),
+    ),
+  )
 }
 
 /**
