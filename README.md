@@ -149,11 +149,11 @@ Each package has its own `CHANGELOG.md` (`packages/my-package/CHANGELOG.md`), wi
 
 ## [GitHub Action] npm Release
 
-Instead of publishing to npm from your machine (which requires 2FA), you can let a GitHub Action publish to npm (without 2FA and without an npm secret token).
+Instead of publishing to npm from your machine (which requires 2FA), you can let a GitHub Action publish to npm (without 2FA).
 
-To set it up, run the following command which will:
-1. Create a `.github/workflows/release-npm.yml` file
-2. Set up the npm <=> GitHub connection ([npm trusted publishing](https://docs.npmjs.com/trusted-publishers))
+To set it up, run the following command which:
+1. Creates `.github/workflows/release-npm.yml`
+2. Sets up an npm <=> GitHub connection (via [npm trusted publishing](https://docs.npmjs.com/trusted-publishers), without any npm secret token)
 
 ```shell
 pnpm exec release-me init --npm
