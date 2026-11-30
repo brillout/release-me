@@ -1,10 +1,10 @@
 # Publishes to npm
-# - When pushing a release tag
+# - When pushing a release tag to `main`
 # - When pressing the "Run workflow" button
 
 # Security notes:
 # - ONLY RELEASE COMMITS YOU TRUST (e.g. review a pull request before commit-releasing it): a malicious commit can hijack the GitHub Action and push a malicious stable release
-# - ANYONE WITH WRITE ACCESS CAN PUBLISH: only give repository write access to people you trust
+# - ANYONE WITH WRITE ACCESS CAN PUBLISH TO NPM: only give repository write access to people you trust
 
 # DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`
 

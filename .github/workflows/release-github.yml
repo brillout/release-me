@@ -3,7 +3,7 @@
 # - When pressing the "Run workflow" button
 
 # It's a full sync: it doesn't only create GitHub Releases, it also:
-# - Updates the ones who differs from CHANGELOG.md (overwriting any edits)
+# - Updates the ones who differ from CHANGELOG.md (overwriting any edits)
 # - Deletes the ones who aren't in CHANGELOG.md anymore
 
 # DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`
