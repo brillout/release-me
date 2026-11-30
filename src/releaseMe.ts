@@ -44,6 +44,7 @@ import {
   updateWorkflowFilesForCommitRelease,
   updateWorkflowFilesForStableRelease,
 } from './github-actions/workflowFiles.ts'
+import { DEFAULT_BRANCH } from './github-actions/utils/git.ts'
 import * as path from 'path'
 /*
 //  "js-yaml": "4.1.0",
@@ -699,14 +700,14 @@ async function abortIfNotLatestMainCommit() {
   {
     const stdout = await getBranchName()
     const branch = stdout.trim()
-    if ('main' !== branch) {
+    if (branch !== DEFAULT_BRANCH) {
       throw new Error(
         pc.red(
           pc.bold(
             [
               `Release aborted, because the current branch is ${pc.cyan(branch)}`,
-              `but it should be ${pc.cyan('main')} instead.`,
-              `Make sure the current branch is ${pc.cyan('main')},`,
+              `but it should be ${pc.cyan(DEFAULT_BRANCH)} instead.`,
+              `Make sure the current branch is ${pc.cyan(DEFAULT_BRANCH)},`,
               `or use ${pc.cyan('--force')} to skip this check.`,
             ].join(' '),
           ),
@@ -725,14 +726,14 @@ async function abortIfNotLatestMainCommit() {
     })
 
     const commitHash = await getCommitHash('HEAD')
-    const commitHashOriginMain = await getCommitHash('origin/main')
+    const commitHashOriginMain = await getCommitHash(`origin/${DEFAULT_BRANCH}`)
     if (commitHashOriginMain !== commitHash) {
       throw new Error(
         pc.red(
           pc.bold(
             [
               `Release aborted, because ${pc.cyan('HEAD')}`,
-              `isn't up-to-date with ${pc.cyan('origin/main')}.`,
+              `isn't up-to-date with ${pc.cyan(`origin/${DEFAULT_BRANCH}`)}.`,
               `Make sure to push/pull all changes, or use ${pc.cyan('--force')} to skip this check.`,
             ].join(' '),
           ),
@@ -743,8 +744,8 @@ async function abortIfNotLatestMainCommit() {
       // Is this assert() too sensitive? Do we really need it? Should we remove it?
       assert(
         stdout.trim() ===
-          `On branch main
-Your branch is up to date with 'origin/main'.
+          `On branch ${DEFAULT_BRANCH}
+Your branch is up to date with 'origin/${DEFAULT_BRANCH}'.
 
 nothing to commit, working tree clean`,
       )
@@ -752,7 +753,7 @@ nothing to commit, working tree clean`,
   }
 }
 
-async function getCommitHash(commit: 'HEAD' | 'origin/main') {
+async function getCommitHash(commit: 'HEAD' | `origin/${typeof DEFAULT_BRANCH}`) {
   const commitHash = (await run__return(`git rev-parse ${commit}`)).trim()
   assert(commitHash)
   return commitHash

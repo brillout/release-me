@@ -1,3 +1,4 @@
+export { DEFAULT_BRANCH }
 export { getDefaultBranch }
 export { getCurrentBranch }
 export { isAheadOfOrigin }
@@ -10,6 +11,9 @@ export { hasUncommittedChanges }
 import execa from 'execa'
 import pc from '@brillout/picocolors'
 import { highlightCommand, logCommand } from '../../utils.ts'
+
+/** The branch that release-me releases from */
+const DEFAULT_BRANCH = 'main'
 
 /** The default branch of `origin` (e.g. `main`), as known locally, or `null` if unknown */
 async function getDefaultBranch(cwd: string): Promise<string | null> {
