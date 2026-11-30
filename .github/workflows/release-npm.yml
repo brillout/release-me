@@ -20,8 +20,8 @@ on:
   # Commit release
   workflow_dispatch:
     inputs:
-      ref: { description: 'Commit to commit-release: SHA, branch, or refs/pull/<number>/head (default: the selected branch). It runs with full npm publish rights: ALWAYS REVIEW a pull request before commit-releasing it. To re-publish a stable release, select its tag in "Use workflow from" instead.' }
-      package: { description: 'Package (commit-release only, default: all)' }
+      ref: { description: 'Commit to commit-release: SHA, branch, or refs/pull/<number>/head (default: the selected branch). ALWAYS REVIEW a pull request before commit-releasing it. To re-publish a stable release, select its tag in "Use workflow from".' }
+      package: { description: 'Package (only for commit-release, default: all)' }
 
 jobs:
   publish:
