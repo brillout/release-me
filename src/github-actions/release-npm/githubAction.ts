@@ -61,9 +61,9 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
     '--repo',
     repo,
     '-f',
-    `ref=${commitHash}`,
+    `commit_release__commit_ref=${commitHash}`,
     '-f',
-    `package=${packageName}`,
+    `commit_release__package_name=${packageName}`,
   ])
   logWillPublish(
     packageSpec,
