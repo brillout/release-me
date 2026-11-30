@@ -215,7 +215,7 @@ pnpm exec release-me generate-github-releases some-package packages/another-pack
 Delete all GitHub Releases of the repository (`CHANGELOG.md` and Git tags are kept, so that `generate-github-releases` can re-create them):
 
 ```shell
-pnpm exec release-me github-release-delete-all
+pnpm exec release-me delete-all-github-releases
 ```
 
 Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else the token of the GitHub CLI `gh` (`$ gh auth login`). Without `--dry-run`, the token needs write access to the repository's contents.
@@ -243,4 +243,5 @@ pnpm exec release-me ... --force  # Release in unexpected situations
 ```shell
 pnpm exec release-me npm-connection # Show and/or fix the npm <=> GitHub connection
 pnpm exec release-me generate-github-releases # Generate GitHub Reeases from CHANGELOG.md
+pnpm exec release-me delete-all-github-releases # Delete all GitHub Releases
 ```
