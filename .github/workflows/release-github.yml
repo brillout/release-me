@@ -42,7 +42,7 @@ jobs:
           node-version: lts/*
       - uses: actions/checkout@v7
         with:
-          # The full Git history and tags: the sync needs them to find each release's commit and date
+          # Get the entire Git history and tags (by default, only the last commit is fetched, without tags)
           fetch-depth: 0
       - uses: pnpm/action-setup@v6
       - run: pnpm install --ignore-scripts
