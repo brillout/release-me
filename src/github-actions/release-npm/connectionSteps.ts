@@ -98,10 +98,11 @@ function createCommitReleaseStep({
     },
     run: async (isDone) => {
       const packageNames = getPackageNames(isDone)
-      // All packages: one commit release (the workflow input `package` is empty)
+      // All packages: one commit release (the workflow input `commit_release__package_name` is empty)
       const isAll = allPackageNames.every((p) => packageNames.includes(p))
       for (const packageName of isAll ? [''] : packageNames) {
-        if (!(await runWorkflow(repo, releaseNpmWorkflowFile.fileName, { package: packageName }))) return false
+        if (!(await runWorkflow(repo, releaseNpmWorkflowFile.fileName, { commit_release__package_name: packageName })))
+          return false
       }
       const packages = packageNames.map((p) => pc.cyan(p)).join(', ')
       console.log(`GitHub Action ${workflow} will commit-release ${packages}: ${workflowLink}`)

@@ -36,7 +36,7 @@ async function ciPublish() {
   // Stable release: its Git tag (`v1.2.3` or `some-package@1.2.3`). Commit release: empty.
   const releaseTag = getEnv('RELEASE_TAG')
   const isCommitRelease = !releaseTag
-  // The input `package` (commit release only, empty: all packages)
+  // The input `commit_release__package_name` (commit release only, empty: all packages)
   const selectedPackage = getEnv('SELECTED_PACKAGE')
   if (!isCommitRelease && selectedPackage) {
     fail(
