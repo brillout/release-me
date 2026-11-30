@@ -1,5 +1,4 @@
 export { createReleasesClientFromEnv }
-export { getDefaultBranch }
 export { getGitHubToken }
 export { getPushedFiles }
 export { getRepo }
@@ -12,7 +11,7 @@ import { createReleasesClient, type ReleasesClient } from './github.ts'
 import { getGitHubRepo, noGitHubRepoMessage } from '../../utils/githubRepo.ts'
 import { assertUsage, highlightCommand } from '../../../utils.ts'
 
-// The inputs of a run (the repository, the token, the default branch, the pushed files), read from the GitHub Actions
+// The inputs of a run (the repository, the token, the pushed files), read from the GitHub Actions
 // environment, with fallbacks for local runs.
 
 // The client of the repository's GitHub Releases, and the repository (for the web links and the log lines)
@@ -38,10 +37,6 @@ async function getGitHubToken(): Promise<string | null> {
     if (stdout.trim()) return stdout.trim()
   } catch {}
   return null
-}
-
-function getDefaultBranch(): string {
-  return process.env.GITHUB_DEFAULT_BRANCH ?? 'main'
 }
 
 /** The repository, e.g. `vikejs/vike` */

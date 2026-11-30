@@ -9,13 +9,13 @@ import { getTagScheme } from './tag-scheme.ts'
 import { parseChangelog } from '../utils/changelog.ts'
 import type { ReleasesClient } from '../utils/github.ts'
 import type { SyncPackage } from './packages.ts'
+import { DEFAULT_BRANCH } from '../../utils/git.ts'
 
 // The inputs shared by all packages
 type SyncContext = {
   client: ReleasesClient
   /** The repository, e.g. `vikejs/vike` */
   repo: string
-  defaultBranch: string
   hasMultiplePackages: boolean
 }
 
@@ -44,6 +44,6 @@ async function syncPackage(pkg: SyncPackage, context: SyncContext): Promise<stri
 }
 
 // The GitHub web (blob) URL of the package's CHANGELOG.md, which each release body's footer links back to.
-function getChangelogUrl(pkg: SyncPackage, { repo, defaultBranch }: SyncContext): string {
-  return `https://github.com/${repo}/blob/${defaultBranch}/${pkg.changelogPath}`
+function getChangelogUrl(pkg: SyncPackage, { repo }: SyncContext): string {
+  return `https://github.com/${repo}/blob/${DEFAULT_BRANCH}/${pkg.changelogPath}`
 }

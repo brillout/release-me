@@ -8,13 +8,7 @@ export { generateGithubReleases }
 import pc from '@brillout/picocolors'
 import { getPackages, getPackagesToSync } from '../sync-github-releases/packages.ts'
 import { syncPackage, type SyncContext } from '../sync-github-releases/sync-package.ts'
-import {
-  createReleasesClientFromEnv,
-  getDefaultBranch,
-  getGitHubToken,
-  getPushedFiles,
-  getRepo,
-} from '../utils/github-env.ts'
+import { createReleasesClientFromEnv, getGitHubToken, getPushedFiles, getRepo } from '../utils/github-env.ts'
 import { isWorkflowFileUpToDate, releaseGitHubWorkflowFile } from '../../workflowFiles.ts'
 import { generateGithubReleasesCommand } from '../../commands.ts'
 import { fail } from '../../utils/fail.ts'
@@ -55,7 +49,7 @@ async function generateGithubReleases({
   }
 
   const { client, repo } = await createReleasesClientFromEnv(dryRun)
-  const context: SyncContext = { client, repo, defaultBranch: getDefaultBranch(), hasMultiplePackages }
+  const context: SyncContext = { client, repo, hasMultiplePackages }
 
   const skippedReleaseTags: string[] = []
   for (const pkg of packagesToSync) skippedReleaseTags.push(...(await syncPackage(pkg, context)))
