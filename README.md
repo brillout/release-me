@@ -178,7 +178,7 @@ pnpm exec release-me init --github
 ```
 
 > [!NOTE]
-> It's a full sync: it doesn't only create GitHub Releases, it also:
+> **It's a full sync**: it doesn't only create GitHub Releases, it also:
 > - Updates the ones who differ from CHANGELOG.md (overwriting any edits)
 > - Deletes the ones who aren't in CHANGELOG.md anymore
 
