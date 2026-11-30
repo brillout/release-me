@@ -20,7 +20,7 @@ on:
   # Commit release
   workflow_dispatch:
     inputs:
-      ref: { description: 'Commit to commit-release: SHA, branch, or refs/pull/<number>/head (default: the selected branch). ALWAYS REVIEW a pull request before commit-releasing it. To re-publish a stable release, select its tag in "Use workflow from".' }
+      ref: { description: 'Commit to commit-release: SHA, branch, or refs/pull/<number>/head (default: the selected branch). ALWAYS REVIEW a pull request before commit-releasing it. To re-publish a stable release instead: leave this field empty and select the release tag in "Use workflow from".' }
       package: { description: 'Package (only for commit-release, default: all)' }
 
 jobs:
