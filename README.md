@@ -187,6 +187,15 @@ pnpm exec release-me init --github
 > [!NOTE]
 > It's optional: omit/remove the GitHub Action to opt out of this feature.
 
+For the first sync, you can manually trigger it by running:
+
+```shell
+pnpm exec release-me generate-github-releases
+```
+
+> [!NOTE]
+> The first sync can create A LOT of GitHub Releases: one for every version listed in `CHANGELOG.md`.
+
 <details>
 <summary>Debug commands</summary>
 
@@ -211,15 +220,6 @@ pnpm exec release-me github-release-delete-all
 Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else the token of the GitHub CLI `gh` (`$ gh auth login`). Without `--dry-run`, the token needs write access to the repository's contents.
 
 </details>
-
-For the first sync, you can manually trigger it by running:
-
-```shell
-pnpm exec release-me generate-github-releases
-```
-
-> [!NOTE]
-> The first sync can create A LOT of GitHub Releases: one for every version listed in `CHANGELOG.md`.
 
 <br/>
 
