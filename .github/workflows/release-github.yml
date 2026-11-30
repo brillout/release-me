@@ -26,8 +26,7 @@ permissions:
 concurrency:
   group: sync-github-releases
   cancel-in-progress: false
-  # Keep every pending run, instead of only the newest one (GitHub's default): a push only syncs the packages whose
-  # CHANGELOG.md it changed, so a canceled run would leave its packages unsynced
+  # Keep all pending runs: each run only syncs the packages whose CHANGELOG.md changed
   queue: max
 
 jobs:
@@ -43,10 +42,7 @@ jobs:
           node-version: lts/*
       - uses: actions/checkout@v7
         with:
-          # All commits and tags (by default, only the last commit is fetched), which the sync reads to get:
-          # - Each release's commit: its Git tag, or else the commit that added its CHANGELOG.md entry
-          # - Each release's date: the date of that commit
-          # - The CHANGELOG.md files that a push changed
+          # The full Git history and tags: the sync needs them to find each release's commit and date
           fetch-depth: 0
       - uses: pnpm/action-setup@v6
       - run: pnpm install --ignore-scripts
