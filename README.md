@@ -232,7 +232,7 @@ pnpm exec release-me patch        # Release a new patch version (0.1.2 => 0.1.3)
 pnpm exec release-me minor        # Release a new minor version (0.1.2 => 0.2.0)
 pnpm exec release-me major        # Release a new major version (0.1.2 => 1.0.0)
 pnpm exec release-me v0.1.2       # Release a specific version
-pnpm exec release-me commit       # Release the current commit (0.1.2-commit-ff3d6cd)
+pnpm exec release-me commit       # Release the current commit (0.1.2-commit-abcd123)
 pnpm exec release-me ... --yes    # Skip confirmation
 pnpm exec release-me ... --force  # Release in unexpected situations
 ```
