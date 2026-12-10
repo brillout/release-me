@@ -64,7 +64,10 @@ program
   .description(
     "Show the npm <=> GitHub connection of each package (npm's trusted publisher), and fix it (npm asks for 2FA).",
   )
-  .action(npmConnection)
+  .option('--manual', 'show how to fix it yourself on npmjs.com, instead of fixing it')
+  .action(async (options: { manual?: true }) => {
+    await npmConnection({ manual: !!options.manual })
+  })
 
 // Run by the GitHub Action (see ./github-actions/workflowFiles.ts)
 program.command('workflow-release-npm', { hidden: true }).action(workflowReleaseNpm)

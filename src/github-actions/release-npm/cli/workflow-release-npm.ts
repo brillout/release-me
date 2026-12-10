@@ -8,12 +8,12 @@ import * as path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import execa from 'execa'
 import pc from '@brillout/picocolors'
-import { logTitle, run } from '../../../utils.ts'
+import { formatHint, highlightCommand, logTitle, run } from '../../../utils.ts'
+import { npmConnectionCommand } from '../../commands.ts'
 import { fail } from '../../utils/fail.ts'
 import { isWorkflowFileUpToDate, releaseNpmWorkflowFile } from '../../workflowFiles.ts'
 import { getNotOnNpmReason } from '../githubAction.ts'
 import { isMissingOnNpm } from '../npmRegistry.ts'
-import { getTrustedPublisherSteps } from '../trustedPublisher.ts'
 import { getPackagesToBuild, type WorkspacePackage } from '../buildOrder.ts'
 import {
   build,
@@ -210,10 +210,12 @@ async function getNeedAuthMessage(packageName: string, spec: string): Promise<st
     GITHUB_SERVER_URL && GITHUB_REPOSITORY && GITHUB_RUN_ID
       ? pc.underline(`${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`)
       : null
+  const reRun = `${runLink ? `go to ${runLink} and press` : 'press'} ${pc.bold('Re-run jobs')}`
+  // The connection is missing, or it doesn't match (e.g. another workflow file): `$ pnpm exec release-me npm-connection` fixes both
   return [
-    `npm couldn't authenticate the GitHub Action ${releaseNpmWorkflowFile.fileName} to publish ${spec} (npm error code ENEEDAUTH): ${packageName} needs a trusted publisher for it. Set it up (or, if ${packageName} already has one, check that it matches):`,
-    ...getTrustedPublisherSteps([packageName], GITHUB_REPOSITORY || null),
-    `Then ${runLink ? `go to ${runLink} and press` : 'press'} ${pc.bold('Re-run jobs')}.`,
+    `${pc.red('❌')} npm <=> GitHub connection missing: ${pc.cyan(packageName)}`,
+    formatHint(`Run ${highlightCommand(npmConnectionCommand)} to set it up, then re-run this GitHub Action: ${reRun}`),
+    `ℹ️ Alternatively, set up the connection yourself, see ${highlightCommand(`${npmConnectionCommand} --manual`)}`,
   ].join('\n')
 }
 

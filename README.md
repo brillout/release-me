@@ -276,6 +276,7 @@ pnpm exec release-me ... --force  # Release in unexpected situations
 
 ```shell
 pnpm exec release-me npm-connection # Show and/or fix the npm <=> GitHub connection
+pnpm exec release-me npm-connection --manual # Show how to fix it yourself on npmjs.com
 pnpm exec release-me generate-github-releases # Generate GitHub Reeases from CHANGELOG.md
 pnpm exec release-me delete-all-github-releases # Delete all GitHub Releases
 ```
