@@ -1,6 +1,6 @@
-export { workflowCheckPrTitle }
+export { workflowReleaseLint }
 
-// `$ pnpm exec release-me workflow-check-pr-title`, run by the GitHub Action (see ../../workflowFiles.ts), fails if the
+// `$ pnpm exec release-me workflow-release-lint`, run by the GitHub Action (see ../../workflowFiles.ts), fails if the
 // title of the pull request doesn't add the right CHANGELOG.md entries (see ../prTitle.ts).
 
 import { readFileSync } from 'node:fs'
@@ -9,7 +9,7 @@ import { fail } from '../../utils/fail.ts'
 import { checkPrTitle } from '../prTitle.ts'
 import { getFilesInsideDir, getMonorepoRootDir, getReleaseMePackages } from '../../../releaseMe.ts'
 
-async function workflowCheckPrTitle() {
+async function workflowReleaseLint() {
   const title = getPrTitle()
   const monorepoRootDir = await getMonorepoRootDir()
   const packages = getReleaseMePackages(await getFilesInsideDir(monorepoRootDir))
@@ -26,21 +26,21 @@ function getPrTitle(): string {
     : null
   const title = event?.pull_request?.title
   if (process.env.GITHUB_EVENT_NAME !== 'pull_request' || typeof title !== 'string') {
-    fail('This command is run by the GitHub Action check-pr-title.yml, upon pull request events.')
+    fail('This command is run by the GitHub Action release-lint.yml, upon pull request events.')
   }
   return title
 }
 
 /**
  * The files that the pull request modifies, relative to the repository root. HEAD is the merge commit of the pull request
- * (see check-pr-title.yml), so its diff with its first parent (the base branch) is the diff of the squash merge.
+ * (see release-lint.yml), so its diff with its first parent (the base branch) is the diff of the squash merge.
  */
 function getChangedFiles(monorepoRootDir: string): string[] {
   const git = (args: string[]) => execFileSync('git', args, { cwd: monorepoRootDir, encoding: 'utf8' })
   const parents = git(['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ').slice(1)
   if (parents.length !== 2) {
     fail(
-      "HEAD isn't the merge commit of the pull request: check-pr-title.yml should check out the default ref of the pull request, with fetch-depth: 2.",
+      "HEAD isn't the merge commit of the pull request: release-lint.yml should check out the default ref of the pull request, with fetch-depth: 2.",
     )
   }
   // --no-renames: a file moved out of a package's directory also modifies the package, as `$ git log -- <dir>` sees it (see getCommitsModifying())

@@ -47,7 +47,7 @@
     "dist/",
     ".github/workflows/release-npm.yml",
     ".github/workflows/release-github.yml",
-    ".github/workflows/check-pr-title.yml"
+    ".github/workflows/release-lint.yml"
   ],
   "packageManager": "pnpm@12.23.0",
   "type": "module",

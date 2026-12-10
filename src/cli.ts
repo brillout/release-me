@@ -8,7 +8,7 @@ import { DEFAULT_BRANCH } from './github-actions/utils/git.ts'
 import { init } from './github-actions/init.ts'
 import { npmConnection } from './github-actions/npmConnection.ts'
 import { workflowReleaseNpm } from './github-actions/release-npm/cli/workflow-release-npm.ts'
-import { workflowCheckPrTitle } from './github-actions/check-pr-title/cli/workflow-check-pr-title.ts'
+import { workflowReleaseLint } from './github-actions/release-lint/cli/workflow-release-lint.ts'
 import { generateGithubReleases } from './github-actions/release-github/cli/generate-github-releases.ts'
 import { deleteAllGithubReleases } from './github-actions/release-github/cli/delete-all-github-releases.ts'
 
@@ -54,8 +54,8 @@ program
     'the GitHub Action .github/workflows/release-github.yml that syncs GitHub Releases with CHANGELOG.md',
   )
   .option(
-    '--pr-title',
-    'the GitHub Action .github/workflows/check-pr-title.yml that checks that the title of pull requests adds the right CHANGELOG.md entries',
+    '--lint',
+    'the GitHub Action .github/workflows/release-lint.yml that checks that the title of pull requests adds the right CHANGELOG.md entries',
   )
   .action(init)
 
@@ -68,7 +68,7 @@ program
 
 // Run by the GitHub Action (see ./github-actions/workflowFiles.ts)
 program.command('workflow-release-npm', { hidden: true }).action(workflowReleaseNpm)
-program.command('workflow-check-pr-title', { hidden: true }).action(workflowCheckPrTitle)
+program.command('workflow-release-lint', { hidden: true }).action(workflowReleaseLint)
 
 // Run by the GitHub Action (see ./github-actions/workflowFiles.ts), and locally to preview or backfill
 program

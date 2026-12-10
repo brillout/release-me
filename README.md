@@ -7,7 +7,7 @@ Publish your npm packages.
 [Conventional Commits](#conventional-commits)  
 [[GitHub Action] npm Release](#github-action-npm-release)\
 [[GitHub Action] GitHub Release](#github-action-github-release)\
-[[GitHub Action] PR title check](#github-action-pr-title-check)\
+[[GitHub Action] Release Lint](#github-action-release-lint)\
 [CLI](#cli)  
 
 <br/>
@@ -107,11 +107,11 @@ Publish your npm packages.
    > The `init` command sets up:
    > - `.github/workflows/release-npm.yml` => for npm publishing, see [[GitHub Action] npm Release](#github-action-npm-release)
    > - `.github/workflows/release-github.yml` => for creating GitHub Releases, see [[GitHub Action] GitHub Release](#github-action-github-release)
-   > - `.github/workflows/check-pr-title.yml` => for checking the title of pull requests, see [[GitHub Action] PR title check](#github-action-pr-title-check)
+   > - `.github/workflows/release-lint.yml` => for checking the title of pull requests, see [[GitHub Action] Release Lint](#github-action-release-lint)
 
    > ℹ️  **Optional**
    >
-   > You can skip the `init` command (no GitHub Action is set up and you publish to npm direclty from your machine), or you can set up only some using `init --npm`, `init --github`, or `init --pr-title`.
+   > You can skip the `init` command (no GitHub Action is set up and you publish to npm direclty from your machine), or you can set up only some using `init --npm`, `init --github`, or `init --lint`.
 
 5. From now on, make sure to follow [Conventional Commits](#conventional-commits) for correct `CHANGELOG.md` generation.
 
@@ -148,7 +148,7 @@ Each package has its own `CHANGELOG.md` (`packages/my-package/CHANGELOG.md`), wi
 - If the commit has no scope (e.g. `fix: some commit`), it is included only if it modifies a file within the package's root directory (i.e. the directory where the package's `package.json` lives).
 
 > [!NOTE]
-> A commit without scope that modifies several packages is included in the `CHANGELOG.md` of each package, which is usually unwanted: add the scope of the package the change is about. The [[GitHub Action] PR title check](#github-action-pr-title-check) makes CI fail on pull requests that miss it.
+> A commit without scope that modifies several packages is included in the `CHANGELOG.md` of each package, which is usually unwanted: add the scope of the package the change is about. The [[GitHub Action] Release Lint](#github-action-release-lint) makes CI fail on pull requests that miss it.
 
 <br/>
 
@@ -229,14 +229,14 @@ Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else
 
 <br/>
 
-## [GitHub Action] PR title check
+## [GitHub Action] Release Lint
 
 You can let a GitHub Action check the title of pull requests: when merging a pull request with **Squash and merge**, its title is the commit message that `@brillout/release-me` uses for `CHANGELOG.md`.
 
-To set it up, run the following command which will create a `.github/workflows/check-pr-title.yml` file.
+To set it up, run the following command which will create a `.github/workflows/release-lint.yml` file.
 
 ```shell
-pnpm exec release-me init --pr-title
+pnpm exec release-me init --lint
 ```
 
 The check fails if the title adds an entry to `CHANGELOG.md` (e.g. `fix:` and `feat:`, see [Conventional Commits](#conventional-commits)) and:

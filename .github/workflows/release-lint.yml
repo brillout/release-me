@@ -4,7 +4,7 @@
 
 # DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`
 
-name: Check PR title
+name: Release Lint
 
 on:
   pull_request:
@@ -28,5 +28,5 @@ jobs:
           fetch-depth: 2
       - uses: pnpm/action-setup@v6
       - run: pnpm install --ignore-scripts
-      - run: pnpm exec release-me workflow-check-pr-title
+      - run: pnpm exec release-me workflow-release-lint
         # Automatically provided: GITHUB_EVENT_NAME and GITHUB_EVENT_PATH (the pull request and its title)
