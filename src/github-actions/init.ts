@@ -107,7 +107,7 @@ function logWorkflowFiles(results: WriteResult[], skipped: WorkflowFile[]) {
   logTitle('GitHub Action', true)
   for (const workflowFile of skipped) {
     console.log(
-      `Skipped ${pc.bold(workflowFile.filePath)}: it's only for monorepos, and the repository has a single package`,
+      `Skipped ${pc.bold(workflowFile.filePath)}: it's only for monorepos — the repository has a single package`,
     )
   }
   for (const result of results) {
