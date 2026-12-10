@@ -8,8 +8,14 @@ name: Release Lint
 
 on:
   pull_request:
-    # `edited`: also upon editing the PR's title
-    types: [opened, edited, synchronize, reopened]
+    types: [
+        opened,
+        # When editing the PR's title
+        edited,
+        # When pushing to the PR: it may now affect other packages
+        synchronize,
+        reopened
+      ]
 
 permissions:
   contents: read
