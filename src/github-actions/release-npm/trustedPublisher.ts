@@ -1,6 +1,5 @@
 export { getTrustedPublisherSteps }
 export { getTrustedPublisherManual }
-export { getDeleteTrustedPublisherManual }
 export { getAccessLink }
 
 import pc from '@brillout/picocolors'
@@ -41,16 +40,6 @@ function getTrustedPublisherManual(packageNames: string[], repo: string | null):
       '⚠️  Use it within 2 days',
     )} to persist the connection (e.g. make a commit release) after creating it (otherwise the connection creation is cancelled)`,
   ]
-}
-
-/**
- * The manual step to delete, on npmjs.com, the trusted publisher of the old workflow `workflowFileName` (e.g.
- * release.yml) of the packages `packageNames`: before setting up the new one, as npm may allow only one per package
- */
-function getDeleteTrustedPublisherManual(packageNames: string[], workflowFileName: string): string[] {
-  const deleteIt = `Delete the trusted publisher of ${pc.bold(workflowFileName)} (npm may allow only one per package)`
-  const links = packageNames.map(getAccessLink)
-  return links.length === 1 ? [`${deleteIt} at ${links[0]}`] : [`${deleteIt} at:`, ...links.map((link) => `   ${link}`)]
 }
 
 /** The npmjs.com page that lists the trusted publishers of the package `packageName` */

@@ -26,7 +26,7 @@ type PublishingStatus =
       version: string
       /** The npm user who published it, e.g. `brillout` */
       publisher: string | null
-      /** The workflow of the trusted publisher that published it, if it isn't release-npm.yml (e.g. release.yml) */
+      /** The workflow of the trusted publisher that published it, if it isn't release-npm.yml (e.g. publish.yml) */
       otherWorkflow: ProvenanceWorkflow | null
     }
   | { status: 'not-on-npm' }
@@ -82,7 +82,7 @@ function isReleaseNpmWorkflow(workflow: ProvenanceWorkflow, repo: string): boole
     workflow.path === releaseNpmWorkflowFile.filePath
   )
 }
-/** E.g. `vikejs/vike .github/workflows/release.yml` */
+/** E.g. `vikejs/vike .github/workflows/release-npm.yml` */
 function describeWorkflow(workflow: ProvenanceWorkflow): string {
   const repository = workflow.repository?.replace(/^https:\/\/github\.com\//, '')
   return [repository, workflow.path].filter(Boolean).join(' ')
