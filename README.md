@@ -235,7 +235,7 @@ Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else
 
 ## [GitHub Action] Release Lint
 
-You can let a GitHub Action check the title of PRs (for a correct squash-merge commit message that follows [Conventional Commits](#conventional-commits)).
+You can let a GitHub Action check the title of PRs, for a correct squash-merge commit message that follows [Conventional Commits](#conventional-commits).
 
 To set it up, run the following command which will create a `.github/workflows/release-lint.yml` file.
 
