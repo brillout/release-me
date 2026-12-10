@@ -244,7 +244,7 @@ pnpm exec release-me init --lint
 ```
 
 > [!NOTE]
-> It's only for [monorepos](#monorepo).
+> It's only meant for [monorepos](#monorepo).
 
 The check fails if the PR title:
 - Has no scope while the PR modifies several packages (e.g. `fix: some fix`): the commit would add an entry to the `CHANGELOG.md` of each package.
