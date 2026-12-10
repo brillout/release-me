@@ -1,3 +1,13 @@
+## [0.5.15](https://github.com/brillout/release-me/compare/v0.5.14...v0.5.15) (2026-12-10)
+
+
+### Bug Fixes
+
+* `$ pnpm exec release-me commit` says it is releasing, not that it released ([#56](https://github.com/brillout/release-me/issues/56)) ([7032531](https://github.com/brillout/release-me/commit/70325319c19cddaa198b1350c2290b587c88c77b))
+* `$ pnpm exec release-me` says it is releasing, and links to the npm versions and the GitHub Action run ([#57](https://github.com/brillout/release-me/issues/57)) ([4103732](https://github.com/brillout/release-me/commit/410373224c65da8e8a64d96df2dcf5a45819c367))
+
+
+
 ## [0.5.14](https://github.com/brillout/release-me/compare/v0.5.13...v0.5.14) (2026-12-10)
 
 
