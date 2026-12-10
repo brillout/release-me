@@ -233,14 +233,14 @@ Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else
 
 You can let a GitHub Action check the title of PRs (so that the squash-merge commit adds the right `CHANGELOG.md` entries).
 
-> [!NOTE]
-> It's only for [monorepos](#monorepo): `init` sets it up only if your repository has several packages.
-
 To set it up, run the following command which will create a `.github/workflows/release-lint.yml` file.
 
 ```shell
 pnpm exec release-me init --lint
 ```
+
+> [!NOTE]
+> It's only for [monorepos](#monorepo): `init` sets it up only if your repository has several packages.
 
 The check fails if the title adds an entry to `CHANGELOG.md` (e.g. `fix:` and `feat:`, see [Conventional Commits](#conventional-commits)) and:
 - The PR modifies several packages, while the title has no scope (e.g. `fix: some fix`): it would add an entry to the `CHANGELOG.md` of each package. Add the scope of the package the change is about (e.g. `fix(some-package): some fix`).
