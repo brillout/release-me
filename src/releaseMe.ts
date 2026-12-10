@@ -205,7 +205,7 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
   await makeGitCommit(monorepoRootDir, gitTag)
   await makeGitTag(gitTag)
   await gitPush(gitTag)
-  if (viaGitHubAction) await logStableRelease(gitTag, `${packageName}@${versionNew}`)
+  if (viaGitHubAction) await logStableRelease(gitTag, packageName, versionNew)
 }
 
 function getPackageName(packageRootDir: string): { packageName: string; packageJsonPath: string } {
