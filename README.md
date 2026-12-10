@@ -243,12 +243,12 @@ To set it up, run the following command which will create a `.github/workflows/r
 pnpm exec release-me init --lint
 ```
 
-> [!NOTE]
-> It's only meant for [monorepos](#monorepo).
-
 The GitHub Action fails when:
 - `fix(some-package):` doesn't match the PR's changes
 - `fix:` is used while the PR affects multiple packages
+
+> [!NOTE]
+> It's only meant for [monorepos](#monorepo).
 
 > [!NOTE]
 > It's run whenever a PR is opened, pushed to, or edited (e.g. its title): fixing the title makes the check pass.
