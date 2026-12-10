@@ -57,14 +57,14 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
   const workflowRun = await runCommitReleaseWorkflow(repo, commitHash, packageName, runWorkflow)
   const branch = await getCurrentBranch(cwd)
   // Detached HEAD: no branch
-  const released = branch ? pc.bold(branch) : `the commit ${pc.bold(commitHash.slice(0, 7))}`
-  console.log(`${pc.green('✓')} Released ${released} as ${packageSpec}`)
-  console.log('Inspect:')
+  const releasing = branch ? pc.bold(branch) : `the commit ${pc.bold(commitHash.slice(0, 7))}`
+  console.log(`${pc.green('✓')} Releasing ${releasing} as ${packageSpec}`)
+  console.log('Progress:')
   const links = [
     pc.underline(`https://www.npmjs.com/package/${packageName}?activeTab=versions`),
     ...(workflowRun
-      ? [pc.underline(workflowRun.url), pc.dim(`gh run view ${workflowRun.id}`)]
-      : [workflowLink, pc.dim(`gh run list --workflow=${releaseNpmWorkflowFile.fileName}`)]),
+      ? [pc.underline(workflowRun.url), pc.dim(`$ gh run view ${workflowRun.id}`)]
+      : [workflowLink, pc.dim(`$ gh run list --workflow=${releaseNpmWorkflowFile.fileName}`)]),
   ]
   for (const link of links) console.log(`- ${link}`)
 }
