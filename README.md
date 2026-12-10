@@ -251,7 +251,7 @@ The check fails if the title adds an entry to `CHANGELOG.md` (e.g. `fix:` and `f
 > It's run whenever a PR is opened, pushed to, or edited (e.g. its title): fixing the title makes the check pass.
 
 > [!NOTE]
-> It only checks the title, which is the commit message only with **Squash and merge**. For a PR with a single commit, GitHub uses the commit's message instead, unless the repository's setting **Default commit message** (of **Allow squash merging**) is **Pull request title**.
+> It only checks the PR title.
 
 > [!NOTE]
 > It's optional: omit/remove the GitHub Action to opt out of this feature.
