@@ -113,7 +113,7 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   if (isCommitRelease && viaGitHubAction) {
     // The GitHub Action builds & publishes the commit release: there is nothing to do locally.
-    await triggerCommitRelease(packageName, versionNew, commitHashBegin)
+    await triggerCommitRelease(packageName, versionNew, commitHashBegin, monorepoRootDir)
     return
   }
 
