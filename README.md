@@ -244,8 +244,8 @@ pnpm exec release-me init --lint
 ```
 
 The GitHub Action fails when:
-- `fix(some-package):` (or `feat(some-package):`, ...) doesn't match the PR's changes
-- `fix:` (or `feat:`, ...) and the PR affects multiple packages
+- `fix(some-package):` doesn't match the PR's changes (same for `feat`, ...)
+- `fix:` and the PR affects multiple packages (same for `feat`, ...)
 
 > [!NOTE]
 > It's only meant for [monorepos](#monorepo).
