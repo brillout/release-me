@@ -58,7 +58,7 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
   const branch = await getCurrentBranch(cwd)
   // Detached HEAD: no branch
   const releasing = branch ? pc.bold(branch) : `the commit ${pc.bold(commitHash.slice(0, 7))}`
-  console.log(`${pc.green('✓')} Releasing ${releasing} as ${packageSpec}`)
+  console.log(`${pc.green('✓')} Releasing ${releasing} as ${pc.bold(packageSpec)}`)
   console.log('Progress:')
   const links = [
     pc.underline(`https://www.npmjs.com/package/${packageName}?activeTab=versions`),
