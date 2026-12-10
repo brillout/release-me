@@ -7,6 +7,7 @@ Publish your npm packages.
 [Conventional Commits](#conventional-commits)  
 [[GitHub Action] npm Release](#github-action-npm-release)\
 [[GitHub Action] GitHub Release](#github-action-github-release)\
+[[GitHub Action] Release Lint](#github-action-release-lint)\
 [CLI](#cli)  
 
 <br/>
@@ -101,15 +102,20 @@ Publish your npm packages.
    pnpm exec release-me init
    ```
 
-   > ℹ️  **Two GitHub Actions**
+   > ℹ️  **Three GitHub Actions**
    >
    > The `init` command sets up:
    > - `.github/workflows/release-npm.yml` => for npm publishing, see [[GitHub Action] npm Release](#github-action-npm-release)
    > - `.github/workflows/release-github.yml` => for creating GitHub Releases, see [[GitHub Action] GitHub Release](#github-action-github-release)
+   > - `.github/workflows/release-lint.yml` => ensures PR titles follow [Conventional Commits](#conventional-commits), see [[GitHub Action] Release Lint](#github-action-release-lint)
+
+   > ℹ️  **Monorepo**
+   >
+   > `init` sets up `.github/workflows/release-lint.yml` only if your repository is a monorepo.
 
    > ℹ️  **Optional**
    >
-   > You can skip the `init` command (no GitHub Action is set up and you publish to npm direclty from your machine), or you can set up only one using `init --npm` or `init --github`.
+   > You can skip the `init` command (no GitHub Action is set up and you publish to npm direclty from your machine), or you can set up only some using `init --npm`, `init --github`, or `init --lint`.
 
 5. From now on, make sure to follow [Conventional Commits](#conventional-commits) for correct `CHANGELOG.md` generation.
 
@@ -144,6 +150,9 @@ Each package has its own `CHANGELOG.md` (`packages/my-package/CHANGELOG.md`), wi
 
 - If the commit has a scope (e.g. `fix(some-package): some commit`), it is included only if the scope matches the package's `package.json#name`.
 - If the commit has no scope (e.g. `fix: some commit`), it is included only if it modifies a file within the package's root directory (i.e. the directory where the package's `package.json` lives).
+
+> [!NOTE]
+> You can use [[GitHub Action] Release Lint](#github-action-release-lint) to ensure PR titles use the right scope.
 
 <br/>
 
@@ -221,6 +230,31 @@ pnpm exec release-me delete-all-github-releases
 Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else the token of the GitHub CLI `gh` (`$ gh auth login`). Without `--dry-run`, the token needs write access to the repository's contents.
 
 </details>
+
+<br/>
+
+## [GitHub Action] Release Lint
+
+You can let a GitHub Action check the title of PRs, for a correct squash-merge commit message that follows [Conventional Commits](#conventional-commits).
+
+To set it up, run the following command which will create a `.github/workflows/release-lint.yml` file.
+
+```shell
+pnpm exec release-me init --lint
+```
+
+The GitHub Action fails when:
+- `fix(some-package):` (or `feat(some-package):`, ...) doesn't match the PR's changes
+- `fix:` (or `feat:`, ...) while the PR affects multiple packages
+
+> [!NOTE]
+> It's only meant for [monorepos](#monorepo).
+
+> [!NOTE]
+> It's run whenever a PR is opened, pushed to, or edited (e.g. its title): fixing the title makes the check pass.
+
+> [!NOTE]
+> It's optional: omit/remove the GitHub Action to opt out of this feature.
 
 <br/>
 

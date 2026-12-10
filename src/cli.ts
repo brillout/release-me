@@ -8,6 +8,7 @@ import { DEFAULT_BRANCH } from './github-actions/utils/git.ts'
 import { init } from './github-actions/init.ts'
 import { npmConnection } from './github-actions/npmConnection.ts'
 import { workflowReleaseNpm } from './github-actions/release-npm/cli/workflow-release-npm.ts'
+import { workflowReleaseLint } from './github-actions/release-lint/cli/workflow-release-lint.ts'
 import { generateGithubReleases } from './github-actions/release-github/cli/generate-github-releases.ts'
 import { deleteAllGithubReleases } from './github-actions/release-github/cli/delete-all-github-releases.ts'
 
@@ -43,7 +44,7 @@ program
 program
   .command('init')
   .description(
-    `Create or update the GitHub Actions of release-me (default: the ones already set up, or else both), and set up the rest (it lists the steps first), see ${pc.underline(
+    `Create or update the GitHub Actions of release-me (default: the ones already set up, or else all of them), and set up the rest (it lists the steps first), see ${pc.underline(
       'https://github.com/brillout/release-me#get-started',
     )}.`,
   )
@@ -51,6 +52,10 @@ program
   .option(
     '--github',
     'the GitHub Action .github/workflows/release-github.yml that syncs GitHub Releases with CHANGELOG.md',
+  )
+  .option(
+    '--lint',
+    'the GitHub Action .github/workflows/release-lint.yml that checks the title of PRs (only for monorepos)',
   )
   .action(init)
 
@@ -63,6 +68,7 @@ program
 
 // Run by the GitHub Action (see ./github-actions/workflowFiles.ts)
 program.command('workflow-release-npm', { hidden: true }).action(workflowReleaseNpm)
+program.command('workflow-release-lint', { hidden: true }).action(workflowReleaseLint)
 
 // Run by the GitHub Action (see ./github-actions/workflowFiles.ts), and locally to preview or backfill
 program
