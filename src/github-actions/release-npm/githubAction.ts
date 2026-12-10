@@ -19,18 +19,63 @@ import { getCurrentBranch } from '../utils/git.ts'
 import { getRunWorkflowCta, getWorkflowLink } from '../utils/workflowLink.ts'
 import type { PackageJson } from '../../releaseMe.ts'
 
+type WorkflowRun = { url: string; id: string }
+
 // After gitPush() pushed the release tag, which triggers the GitHub Action that publishes to npm
-/** @param packageSpec The released package, e.g. `vike@0.4.271` */
-async function logStableRelease(gitTag: string, packageSpec: string) {
-  logTitle('npm publish')
-  const workflowLink = getWorkflowLink(releaseNpmWorkflowFile, await getGitHubRepo())
-  const retry = getRunWorkflowCta(workflowLink, `select the tag ${pc.bold(gitTag)} in ${pc.bold('Use workflow from')}`)
-  console.log(
-    `GitHub Action ${pc.bold(releaseNpmWorkflowFile.fileName)} will publish ${pc.cyan(
-      packageSpec,
-    )} to npm: ${workflowLink}`,
-  )
-  console.log(pc.dim(`(If it fails, you can retry it: ${retry}.)`))
+async function logStableRelease(gitTag: string, packageName: string, versionNew: string) {
+  logTitle('Release')
+  const repo = await getGitHubRepo()
+  const workflowRun = repo ? await findTagWorkflowRun(repo, gitTag) : null
+  console.log(`${pc.green('✓')} Releasing ${pc.bold(`${packageName}@${versionNew}`)}`)
+  logProgress(packageName, workflowRun, getWorkflowLink(releaseNpmWorkflowFile, repo))
+}
+
+// GitHub creates the workflow run a few seconds after the tag is pushed
+const FIND_RUN_ATTEMPTS = 10
+const FIND_RUN_DELAY = 2_000
+/**
+ * The run of release-npm.yml that pushing the tag `gitTag` triggered.
+ * @returns `null` if it can't find it, e.g. `$ gh` isn't installed or GitHub didn't create the run in time
+ */
+async function findTagWorkflowRun(repo: string, gitTag: string): Promise<WorkflowRun | null> {
+  const ghArgs = [
+    'run',
+    'list',
+    '--repo',
+    repo,
+    '--workflow',
+    releaseNpmWorkflowFile.fileName,
+    '--event',
+    'push',
+    // The run of a tag push has the tag as its branch
+    '--branch',
+    gitTag,
+    '--limit',
+    '1',
+    '--json',
+    'databaseId,url',
+  ]
+  for (let attempt = 1; ; attempt++) {
+    const { failed, stdout } = await execa('gh', ghArgs, { reject: false })
+    // E.g. `$ gh` isn't installed or isn't logged in
+    if (failed) return null
+    const [run] = JSON.parse(stdout) as { databaseId: number; url: string }[]
+    if (run) return { url: run.url, id: String(run.databaseId) }
+    if (attempt === FIND_RUN_ATTEMPTS) return null
+    await new Promise((resolve) => setTimeout(resolve, FIND_RUN_DELAY))
+  }
+}
+
+/** Where to follow the release: the package's versions on npm, and the run of release-npm.yml that publishes it */
+function logProgress(packageName: string, workflowRun: WorkflowRun | null, workflowLink: string) {
+  console.log('Progress:')
+  const links = [
+    pc.underline(`https://www.npmjs.com/package/${packageName}?activeTab=versions`),
+    ...(workflowRun
+      ? [pc.underline(workflowRun.url), pc.dim(`$ gh run view ${workflowRun.id}`)]
+      : [workflowLink, pc.dim(`$ gh run list --workflow=${releaseNpmWorkflowFile.fileName}`)]),
+  ]
+  for (const link of links) console.log(`- ${link}`)
 }
 
 /** @param cwd A directory of the Git repository */
@@ -62,21 +107,19 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
     ? `${pc.bold(branch)} (${pc.dim(commitHashShort)})`
     : `the commit ${pc.bold(commitHashShort)}`
   console.log(`${pc.green('✓')} Releasing ${releasing} as ${pc.bold(packageSpec)}`)
-  console.log('Progress:')
-  const links = [
-    pc.underline(`https://www.npmjs.com/package/${packageName}?activeTab=versions`),
-    ...(workflowRun
-      ? [pc.underline(workflowRun.url), pc.dim(`$ gh run view ${workflowRun.id}`)]
-      : [workflowLink, pc.dim(`$ gh run list --workflow=${releaseNpmWorkflowFile.fileName}`)]),
-  ]
-  for (const link of links) console.log(`- ${link}`)
+  logProgress(packageName, workflowRun, workflowLink)
 }
 
 /**
  * Runs the GitHub Action release-npm.yml (its **Run workflow** button) for the commit `commitHash`.
  * @returns The workflow run it created, or `null` if GitHub didn't say (e.g. GitHub Enterprise Server, or an old `gh`)
  */
-async function runCommitReleaseWorkflow(repo: string, commitHash: string, packageName: string, runWorkflow: string) {
+async function runCommitReleaseWorkflow(
+  repo: string,
+  commitHash: string,
+  packageName: string,
+  runWorkflow: string,
+): Promise<WorkflowRun | null> {
   const ghArgs = [
     'workflow',
     'run',
