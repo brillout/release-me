@@ -109,6 +109,10 @@ Publish your npm packages.
    > - `.github/workflows/release-github.yml` => for creating GitHub Releases, see [[GitHub Action] GitHub Release](#github-action-github-release)
    > - `.github/workflows/release-lint.yml` => ensures PR titles follow [Conventional Commits](#conventional-commits), see [[GitHub Action] Release Lint](#github-action-release-lint)
 
+   > ℹ️  **Monorepo**
+   >
+   > `init` sets up `.github/workflows/release-lint.yml` only if your repository is a monorepo.
+
    > ℹ️  **Optional**
    >
    > You can skip the `init` command (no GitHub Action is set up and you publish to npm direclty from your machine), or you can set up only some using `init --npm`, `init --github`, or `init --lint`.
@@ -240,7 +244,7 @@ pnpm exec release-me init --lint
 ```
 
 > [!NOTE]
-> It's only for [monorepos](#monorepo): `init` sets it up only if your repository has several packages.
+> It's only for [monorepos](#monorepo).
 
 Correct PR title:
 - `fix(some-package):` matches the PR's changes
