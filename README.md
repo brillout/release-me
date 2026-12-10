@@ -107,7 +107,7 @@ Publish your npm packages.
    > The `init` command sets up:
    > - `.github/workflows/release-npm.yml` => for npm publishing, see [[GitHub Action] npm Release](#github-action-npm-release)
    > - `.github/workflows/release-github.yml` => for creating GitHub Releases, see [[GitHub Action] GitHub Release](#github-action-github-release)
-   > - `.github/workflows/release-lint.yml` => for checking the title of pull requests (only for monorepos), see [[GitHub Action] Release Lint](#github-action-release-lint)
+   > - `.github/workflows/release-lint.yml` => ensures PR titles follow [Conventional Commits](#conventional-commits), see [[GitHub Action] Release Lint](#github-action-release-lint)
 
    > ℹ️  **Optional**
    >
