@@ -55,7 +55,7 @@ program
   )
   .option(
     '--lint',
-    'the GitHub Action .github/workflows/release-lint.yml that checks that the title of PRs adds the right CHANGELOG.md entries (only for monorepos)',
+    'the GitHub Action .github/workflows/release-lint.yml that checks the title of PRs (only for monorepos)',
   )
   .action(init)
 
