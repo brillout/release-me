@@ -220,7 +220,7 @@ function isExpectedTrustedPublisher(trustedPublisher: TrustedPublisher, repo: st
   )
 }
 
-/** E.g. `vikejs/vike release.yml` */
+/** E.g. `vikejs/vike release-npm.yml` */
 function describeTrustedPublisher(trustedPublisher: TrustedPublisher): string {
   const { type, repository, file, environment, permissions } = trustedPublisher
   if ((type ?? 'github') !== 'github') return type!

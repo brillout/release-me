@@ -19,7 +19,7 @@ import {
 } from './release-npm/connectionSteps.ts'
 import { getPublishingStatus, type PublishingStatus } from './release-npm/npmRegistry.ts'
 import { getNpmUnavailableReason } from './release-npm/npmTrust.ts'
-import { getDeleteTrustedPublisherManual, getTrustedPublisherManual } from './release-npm/trustedPublisher.ts'
+import { getTrustedPublisherManual } from './release-npm/trustedPublisher.ts'
 import { generateGithubReleasesCommand, initCommand, npmConnectionCommand } from './commands.ts'
 import {
   assertPnpm,
@@ -77,7 +77,7 @@ async function init(options: WorkflowFileOptions) {
     ...(await getPackageJsonSteps(monorepoRootDir, packages, repo, !!releaseNpmResult)),
   ]
   const commitStep = getCommitStep(monorepoRootDir, changes, packageJsonSteps)
-  const npm = releaseNpmResult ? await getNpmSteps(packages, repo, releaseNpmResult) : null
+  const npm = releaseNpmResult ? await getNpmSteps(packages, repo) : null
   const connectSteps = npm?.connectSteps ?? []
   const willCommit = changes.length > 0 || packageJsonSteps.some((step) => !step.notPossibleReason)
   const pushStep = await getPushStep(monorepoRootDir, repo, willCommit)
@@ -113,7 +113,6 @@ function logWorkflowFiles(results: WriteResult[], skipped: WorkflowFile[]) {
   for (const result of results) {
     const filePath = pc.bold(result.workflowFile.filePath)
     if (result.status === 'up-to-date') console.log(`${filePath} is up-to-date`)
-    else if (result.status === 'renamed') console.log(`Renamed ${pc.bold(result.old.filePath)} to ${filePath}`)
     else console.log(`${result.status === 'created' ? 'Created' : 'Updated'} ${filePath}`)
   }
 }
@@ -151,15 +150,7 @@ function logInitManualSteps(steps: Step[], outcomes: Map<Step, StepOutcome>, npm
 }
 
 async function commitChanges(monorepoRootDir: string, changes: WriteResult[], otherFilePaths: string[]) {
-  // A renamed workflow file: also its removed old file
-  const filePaths = [
-    ...changes.flatMap((change) =>
-      change.status === 'renamed'
-        ? [change.old.filePath, change.workflowFile.filePath]
-        : [change.workflowFile.filePath],
-    ),
-    ...new Set(otherFilePaths),
-  ]
+  const filePaths = [...changes.map((change) => change.workflowFile.filePath), ...new Set(otherFilePaths)]
   if (filePaths.length === 0) return true
   const commitMessage = changes.some(({ status }) => status === 'created')
     ? 'release-me: set up GitHub Action'
@@ -245,25 +236,17 @@ async function getGitHubReleaseSyncStep(): Promise<Step> {
 
 type NpmSteps = Awaited<ReturnType<typeof getNpmSteps>>
 /** The steps that set up the trusted publishers of npm (the ones already set up are left untouched) */
-async function getNpmSteps(packages: ReleaseMePackage[], repo: string | null, releaseNpmResult: WriteResult) {
+async function getNpmSteps(packages: ReleaseMePackage[], repo: string | null) {
   logTitle('npm trusted publisher')
   const packageNames = packages.map(({ packageName }) => packageName)
-  const renamed = releaseNpmResult.status === 'renamed' ? releaseNpmResult.old : null
   // release-me can't connect them: all trusted publishers are set up on npmjs.com
-  const isManualOnly = !repo || !!renamed
+  const isManualOnly = !repo
   const connectSteps: ConnectStep[] = []
   // The packages to publish first
   let notOnNpm: string[] = []
 
   if (!repo) {
     console.log(noGitHubRepoMessage)
-  } else if (renamed) {
-    // The trusted publisher of the old workflow still exists, and its releases look like release-npm.yml's
-    console.log(
-      `${pc.bold(renamed.fileName)} was renamed ${pc.bold(
-        releaseNpmWorkflowFile.fileName,
-      )}: the connection of ${pc.bold(renamed.fileName)} doesn't work anymore`,
-    )
   } else {
     const statuses = await Promise.all(
       packageNames.map(async (packageName) => ({ packageName, ...(await getPublishingStatus(packageName, repo)) })),
@@ -313,17 +296,11 @@ async function getNpmSteps(packages: ReleaseMePackage[], repo: string | null, re
           '$ pnpm publish',
         )}), then run ${pc.bold(initCommand)} again`,
       ])
-      if (notConnected.length > 0) {
-        if (renamed) manual.push(getDeleteTrustedPublisherManual(notConnected, renamed.fileName))
-        manual.push(getTrustedPublisherManual(notConnected, repo))
-      }
+      if (notConnected.length > 0) manual.push(getTrustedPublisherManual(notConnected, repo))
       return manual
     },
     getHints(outcomes: Map<Step, StepOutcome>): string[] {
       const hints: string[] = []
-      // `$ pnpm exec release-me npm-connection` requires the GitHub repository
-      if (repo && renamed)
-        hints.push(formatHint(`To let release-me do it for you, run ${pc.bold(npmConnectionCommand)}`))
       // E.g. npm allows only one trusted publisher per package, and the package already has one
       if (connectSteps.some((step) => outcomes.get(step) === 'failed')) {
         hints.push(formatHint(`To replace the existing connection, run ${pc.bold(npmConnectionCommand)}`))

@@ -4,7 +4,7 @@ export { npmConnection }
 // 1. Without login: whether each package's latest release was published by the connection of release-npm.yml (npm's registry).
 // 2. With login (2FA): the connections npm has (`$ npm trust list`), and whether they're the ones of release-npm.yml.
 // 3. The steps that fix them (see ./steps.ts): add the missing connections, commit-release to persist them, and delete
-//    the old ones (e.g. the ones of release.yml, or of another repository).
+//    the other ones (e.g. the ones of another workflow, or of another repository).
 
 import pc from '@brillout/picocolors'
 import { getCommitReleaseStep, getConnectStep, logConnected, type ConnectStep } from './release-npm/connectionSteps.ts'
