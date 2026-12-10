@@ -40,13 +40,15 @@ type WorkflowFile = {
   outdated: string
   /** The workflow file under its name of an older release-me (`$ pnpm exec release-me init` renames it) */
   old: WorkflowFileOld | null
+  /** Only for repositories with several packages: `$ pnpm exec release-me init` doesn't set it up in a repository with a single package */
+  monorepoOnly: boolean
 }
 type WorkflowFileOld = { fileName: string; filePath: string }
 function getWorkflowFile(
   fileName: string,
   option: WorkflowFile['option'],
   command: string,
-  fileNameOld?: string,
+  { fileNameOld, monorepoOnly = false }: { fileNameOld?: string; monorepoOnly?: boolean } = {},
 ): WorkflowFile {
   const filePath = getWorkflowFilePath(fileName)
   // `$ pnpm install` first: if node_modules/ has an older release-me than the lockfile (e.g. after `$ git pull`), `$ pnpm exec release-me init` would downgrade the workflow file
@@ -54,17 +56,14 @@ function getWorkflowFile(
     '$ pnpm install',
   )} and ${pc.bold(initCommand)}, then push the commit it makes (if any).`
   const old = fileNameOld ? { fileName: fileNameOld, filePath: getWorkflowFilePath(fileNameOld) } : null
-  return { fileName, filePath, option, command, outdated, old }
+  return { fileName, filePath, option, command, outdated, old, monorepoOnly }
 }
 function getWorkflowFilePath(fileName: string) {
   return `.github/workflows/${fileName}`
 }
-const releaseNpmWorkflowFile = getWorkflowFile(
-  'release-npm.yml',
-  'npm',
-  'pnpm exec release-me workflow-release-npm',
-  'release.yml',
-)
+const releaseNpmWorkflowFile = getWorkflowFile('release-npm.yml', 'npm', 'pnpm exec release-me workflow-release-npm', {
+  fileNameOld: 'release.yml',
+})
 const releaseGitHubWorkflowFile = getWorkflowFile(
   'release-github.yml',
   'github',
@@ -74,6 +73,8 @@ const releaseLintWorkflowFile = getWorkflowFile(
   'release-lint.yml',
   'lint',
   'pnpm exec release-me workflow-release-lint',
+  // With a single package, a commit without scope can only add an entry to its CHANGELOG.md
+  { monorepoOnly: true },
 )
 const workflowFiles = [releaseNpmWorkflowFile, releaseGitHubWorkflowFile, releaseLintWorkflowFile]
 
@@ -195,13 +196,23 @@ type WorkflowFileOptions = Partial<Record<WorkflowFile['option'], boolean>>
  * - the ones of the options (`--npm`, `--github`, `--lint`), or else
  * - the ones that the repository already has (so that re-running `init`, e.g. after upgrading release-me, doesn't add one), or else
  * - all of them.
+ * Except the ones only for monorepos (see `monorepoOnly`) if the repository has a single package (unless they're already
+ * set up): `skipped` lists the ones of the options that it skips.
  */
-function getWorkflowFilesToInit(monorepoRootDir: string, options: WorkflowFileOptions): WorkflowFile[] {
-  const selected = workflowFiles.filter((workflowFile) => options[workflowFile.option])
-  if (selected.length > 0) return selected
+function getWorkflowFilesToInit(
+  monorepoRootDir: string,
+  options: WorkflowFileOptions,
+  hasMultiplePackages: boolean,
+): { workflowFilesToInit: WorkflowFile[]; skipped: WorkflowFile[] } {
   const workflowFilesSetUp = getWorkflowFilesSetUp(monorepoRootDir)
-  if (workflowFilesSetUp.length > 0) return workflowFilesSetUp
-  return workflowFiles
+  const isSkipped = (workflowFile: WorkflowFile) =>
+    workflowFile.monorepoOnly && !hasMultiplePackages && !workflowFilesSetUp.includes(workflowFile)
+  const selected = workflowFiles.filter((workflowFile) => options[workflowFile.option])
+  if (selected.length > 0) {
+    return { workflowFilesToInit: selected.filter((w) => !isSkipped(w)), skipped: selected.filter(isSkipped) }
+  }
+  if (workflowFilesSetUp.length > 0) return { workflowFilesToInit: workflowFilesSetUp, skipped: [] }
+  return { workflowFilesToInit: workflowFiles.filter((w) => !isSkipped(w)), skipped: [] }
 }
 
 function isWorkflowFileUpToDate(monorepoRootDir: string, workflowFile: WorkflowFile): boolean {

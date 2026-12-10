@@ -37,6 +37,7 @@ import {
   releaseGitHubWorkflowFile,
   releaseNpmWorkflowFile,
   writeWorkflowFiles,
+  type WorkflowFile,
   type WorkflowFileOptions,
   type WriteResult,
 } from './workflowFiles.ts'
@@ -62,8 +63,9 @@ async function init(options: WorkflowFileOptions) {
   const packageNames = packages.map(({ packageName }) => packageName)
   const repo = await getGitHubRepo(monorepoRootDir)
 
-  const results = writeWorkflowFiles(monorepoRootDir, getWorkflowFilesToInit(monorepoRootDir, options))
-  logWorkflowFiles(results)
+  const { workflowFilesToInit, skipped } = getWorkflowFilesToInit(monorepoRootDir, options, packages.length > 1)
+  const results = writeWorkflowFiles(monorepoRootDir, workflowFilesToInit)
+  logWorkflowFiles(results, skipped)
   const releaseNpmResult = results.find(({ workflowFile }) => workflowFile === releaseNpmWorkflowFile)
   const releaseGitHubResult = results.find(({ workflowFile }) => workflowFile === releaseGitHubWorkflowFile)
   const changes = results.filter(({ status }) => status !== 'up-to-date')
@@ -101,8 +103,13 @@ async function init(options: WorkflowFileOptions) {
   logInitManualSteps(steps, outcomes, npm, commitStep)
 }
 
-function logWorkflowFiles(results: WriteResult[]) {
+function logWorkflowFiles(results: WriteResult[], skipped: WorkflowFile[]) {
   logTitle('GitHub Action', true)
+  for (const workflowFile of skipped) {
+    console.log(
+      `Skipped ${pc.bold(workflowFile.filePath)}: it's only for monorepos, and the repository has a single package`,
+    )
+  }
   for (const result of results) {
     const filePath = pc.bold(result.workflowFile.filePath)
     if (result.status === 'up-to-date') console.log(`${filePath} is up-to-date`)

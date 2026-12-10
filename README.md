@@ -107,7 +107,7 @@ Publish your npm packages.
    > The `init` command sets up:
    > - `.github/workflows/release-npm.yml` => for npm publishing, see [[GitHub Action] npm Release](#github-action-npm-release)
    > - `.github/workflows/release-github.yml` => for creating GitHub Releases, see [[GitHub Action] GitHub Release](#github-action-github-release)
-   > - `.github/workflows/release-lint.yml` => for checking the title of pull requests, see [[GitHub Action] Release Lint](#github-action-release-lint)
+   > - `.github/workflows/release-lint.yml` => for checking the title of pull requests (only for monorepos), see [[GitHub Action] Release Lint](#github-action-release-lint)
 
    > ℹ️  **Optional**
    >
@@ -232,6 +232,8 @@ Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else
 ## [GitHub Action] Release Lint
 
 You can let a GitHub Action check the title of pull requests: when merging a pull request with **Squash and merge**, its title is the commit message that `@brillout/release-me` uses for `CHANGELOG.md`.
+
+It's only for monorepos (repositories with several packages): `init` sets it up only if your repository has several packages.
 
 To set it up, run the following command which will create a `.github/workflows/release-lint.yml` file.
 

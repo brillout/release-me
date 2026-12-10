@@ -55,7 +55,7 @@ program
   )
   .option(
     '--lint',
-    'the GitHub Action .github/workflows/release-lint.yml that checks that the title of pull requests adds the right CHANGELOG.md entries',
+    'the GitHub Action .github/workflows/release-lint.yml that checks that the title of pull requests adds the right CHANGELOG.md entries (only for monorepos)',
   )
   .action(init)
 
