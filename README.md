@@ -231,7 +231,7 @@ Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else
 
 ## [GitHub Action] Release Lint
 
-You can let a GitHub Action check the title of PRs: when merging a PR with **Squash and merge**, its title is the commit message that `@brillout/release-me` uses for `CHANGELOG.md`.
+You can let a GitHub Action check the title of PRs (so that the squash-merge commit adds the right `CHANGELOG.md` entries).
 
 > [!NOTE]
 > It's only for [monorepos](#monorepo): `init` sets it up only if your repository has several packages.
