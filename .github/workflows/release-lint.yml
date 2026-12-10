@@ -1,6 +1,6 @@
-# Correct PR title:
-# - `fix(some-package):` matches the PR's changes
-# - `fix:` forbidden if the PR affects multiple packages
+# Fails when:
+# - `fix(some-package):` (or `feat(some-package):`, ...) doesn't match the PR's changes
+# - `fix:` (or `feat:`, ...) while the PR affects multiple packages
 
 # DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`
 
