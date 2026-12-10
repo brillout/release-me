@@ -1,3 +1,12 @@
+## [0.5.16](https://github.com/brillout/release-me/compare/v0.5.15...v0.5.16) (2026-12-10)
+
+
+### Bug Fixes
+
+* `$ pnpm exec release-me` no longer shows `$ gh run view <id>` after the link to the GitHub Action run ([#58](https://github.com/brillout/release-me/issues/58)) ([7c5c35c](https://github.com/brillout/release-me/commit/7c5c35c1e950f63d2e890b491e685e272ee9ab49))
+
+
+
 ## [0.5.15](https://github.com/brillout/release-me/compare/v0.5.14...v0.5.15) (2026-12-10)
 
 
