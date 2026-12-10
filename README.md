@@ -148,7 +148,7 @@ Each package has its own `CHANGELOG.md` (`packages/my-package/CHANGELOG.md`), wi
 - If the commit has no scope (e.g. `fix: some commit`), it is included only if it modifies a file within the package's root directory (i.e. the directory where the package's `package.json` lives).
 
 > [!NOTE]
-> To enforce the right scope, see [[GitHub Action] Release Lint](#github-action-release-lint).
+> [[GitHub Action] Release Lint](#github-action-release-lint) ensures PR titles use the right scope.
 
 <br/>
 
