@@ -23,10 +23,10 @@ jobs:
           node-version: lts/*
       - uses: actions/checkout@v7
         with:
-          # The merge commit of the pull request (checked out by default) and its parents: its diff with its first parent
+          # The merge commit of the PR (checked out by default) and its parents: its diff with its first parent
           # (the base branch) is the diff of the squash merge
           fetch-depth: 2
       - uses: pnpm/action-setup@v6
       - run: pnpm install --ignore-scripts
       - run: pnpm exec release-me workflow-release-lint
-        # Automatically provided: GITHUB_EVENT_NAME and GITHUB_EVENT_PATH (the pull request and its title)
+        # Automatically provided: GITHUB_EVENT_NAME and GITHUB_EVENT_PATH (the PR and its title)

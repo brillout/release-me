@@ -14,7 +14,7 @@ export type { WriteResult }
 // - .github/workflows/release-npm.yml publishes to npm.
 //   (release-me 0.5.0 named it release.yml: `$ pnpm exec release-me init` renames it.)
 // - .github/workflows/release-github.yml keeps GitHub Releases in sync with CHANGELOG.md.
-// - .github/workflows/release-lint.yml checks that the title of pull requests adds the right CHANGELOG.md entries.
+// - .github/workflows/release-lint.yml checks that the title of PRs adds the right CHANGELOG.md entries.
 // They're copies of release-me's own workflow files (shipped in the npm package): `$ pnpm exec release-me init` creates and updates them.
 // A repository sets up all or only some of them (`$ pnpm exec release-me init --npm`, `--github`, or `--lint`).
 // If the ones it sets up aren't copies of the installed release-me's (e.g. after upgrading release-me), releases update and commit them (stable releases also push the commit), except commit releases on a branch other than main, which abort.

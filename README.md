@@ -231,7 +231,7 @@ Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else
 
 ## [GitHub Action] Release Lint
 
-You can let a GitHub Action check the title of pull requests: when merging a pull request with **Squash and merge**, its title is the commit message that `@brillout/release-me` uses for `CHANGELOG.md`.
+You can let a GitHub Action check the title of PRs: when merging a PR with **Squash and merge**, its title is the commit message that `@brillout/release-me` uses for `CHANGELOG.md`.
 
 > [!NOTE]
 > It's only for [monorepos](#monorepo): `init` sets it up only if your repository has several packages.
@@ -243,15 +243,15 @@ pnpm exec release-me init --lint
 ```
 
 The check fails if the title adds an entry to `CHANGELOG.md` (e.g. `fix:` and `feat:`, see [Conventional Commits](#conventional-commits)) and:
-- The pull request modifies several packages, while the title has no scope (e.g. `fix: some fix`): it would add an entry to the `CHANGELOG.md` of each package. Add the scope of the package the change is about (e.g. `fix(some-package): some fix`).
+- The PR modifies several packages, while the title has no scope (e.g. `fix: some fix`): it would add an entry to the `CHANGELOG.md` of each package. Add the scope of the package the change is about (e.g. `fix(some-package): some fix`).
 - The title's scope isn't the name of a package (e.g. a typo `fix(some-pakage): some fix`): it wouldn't add an entry to any `CHANGELOG.md`.
-- The title's scope is a package that the pull request doesn't modify, while it modifies other packages: the scope should match the pull request's changes.
+- The title's scope is a package that the PR doesn't modify, while it modifies other packages: the scope should match the PR's changes.
 
 > [!NOTE]
-> It's run whenever a pull request is opened, pushed to, or edited (e.g. its title): fixing the title makes the check pass.
+> It's run whenever a PR is opened, pushed to, or edited (e.g. its title): fixing the title makes the check pass.
 
 > [!NOTE]
-> It only checks the title, which is the commit message only with **Squash and merge**. For a pull request with a single commit, GitHub uses the commit's message instead, unless the repository's setting **Default commit message** (of **Allow squash merging**) is **Pull request title**.
+> It only checks the title, which is the commit message only with **Squash and merge**. For a PR with a single commit, GitHub uses the commit's message instead, unless the repository's setting **Default commit message** (of **Allow squash merging**) is **Pull request title**.
 
 > [!NOTE]
 > It's optional: omit/remove the GitHub Action to opt out of this feature.
