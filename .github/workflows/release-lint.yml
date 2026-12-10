@@ -11,10 +11,8 @@ on:
     types: [
         opened,
         reopened,
-        # When editing the PR's title
-        edited,
-        # When pushing to the PR: it may now affect other packages
-        synchronize
+        edited, # When editing the PR's title
+        synchronize # When pushing to the PR: it may now affect other packages
       ]
 
 permissions:
