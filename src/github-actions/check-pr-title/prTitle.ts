@@ -6,8 +6,10 @@ export type { PrTitleCheck }
 // - A commit with a scope (e.g. `fix(some-package): some commit`): only the CHANGELOG.md of the package named by the scope.
 // - A commit without scope (e.g. `fix: some commit`), with several packages: the CHANGELOG.md of each package whose root
 //   directory it modifies, which is error prone when it modifies several (see https://github.com/brillout/release-me/issues/50).
-// The title fails the check if it adds an entry to several CHANGELOG.md files, or if its scope isn't the name of a
-// package (no CHANGELOG.md would include it, e.g. a typo).
+// The title fails the check if:
+// - It has no scope while the pull request modifies several packages: it adds an entry to several CHANGELOG.md files.
+// - Its scope isn't the name of a package (e.g. a typo): no CHANGELOG.md includes it.
+// - Its scope is a package that the pull request doesn't modify, while it modifies other packages.
 
 import pc from '@brillout/picocolors'
 
@@ -34,21 +36,6 @@ function checkPrTitle(
     return { ok: true, message: `The title ${titleLabel} doesn't add a CHANGELOG.md entry.` }
   }
   const packageNames = packages.map(({ packageName }) => packageName)
-
-  if (scope) {
-    if (packageNames.includes(scope)) {
-      return { ok: true, message: `The title ${titleLabel} adds an entry to the CHANGELOG.md of ${pc.cyan(scope)}.` }
-    }
-    return {
-      ok: false,
-      message: `The scope ${pc.cyan(scope)} of the title ${titleLabel} isn't the name of a package (${formatList(
-        packageNames,
-      )}): it doesn't add an entry to any CHANGELOG.md. Change the scope to the name of the package the change is about, e.g. ${pc.bold(
-        `"${type}(${packageNames[0]}): ${subject}"`,
-      )}.`,
-    }
-  }
-
   // With a single package, its CHANGELOG.md includes the commits without scope, whatever files they modify
   const packagesModified =
     packageNames.length === 1
@@ -58,6 +45,35 @@ function checkPrTitle(
             changedFiles.some((filePath) => isInside(filePath, packageRootDirRelative)),
           )
           .map(({ packageName }) => packageName)
+  const fixScope = (packageName: string) =>
+    `Change the scope to the name of the package the change is about, e.g. ${pc.bold(
+      `"${type}(${packageName}): ${subject}"`,
+    )}.`
+
+  if (scope) {
+    if (!packageNames.includes(scope)) {
+      return {
+        ok: false,
+        message: `The scope ${pc.cyan(scope)} of the title ${titleLabel} isn't the name of a package (${formatList(
+          packageNames,
+        )}): it doesn't add an entry to any CHANGELOG.md. ${fixScope(packagesModified[0] ?? packageNames[0]!)}`,
+      }
+    }
+    // The scope must match the changes of the pull request. A pull request that modifies no package (e.g. it only
+    // updates pnpm-lock.yaml) can have any package as scope.
+    if (packagesModified.length > 0 && !packagesModified.includes(scope)) {
+      return {
+        ok: false,
+        message: `The title ${titleLabel} adds an entry to the CHANGELOG.md of ${pc.cyan(
+          scope,
+        )}, but the pull request doesn't modify ${pc.cyan(scope)} (it modifies ${formatList(
+          packagesModified,
+        )}). ${fixScope(packagesModified[0]!)}`,
+      }
+    }
+    return { ok: true, message: `The title ${titleLabel} adds an entry to the CHANGELOG.md of ${pc.cyan(scope)}.` }
+  }
+
   if (packagesModified.length > 1) {
     return {
       ok: false,

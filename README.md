@@ -242,6 +242,7 @@ pnpm exec release-me init --pr-title
 The check fails if the title adds an entry to `CHANGELOG.md` (e.g. `fix:` and `feat:`, see [Conventional Commits](#conventional-commits)) and:
 - The pull request modifies several packages, while the title has no scope (e.g. `fix: some fix`): it would add an entry to the `CHANGELOG.md` of each package. Add the scope of the package the change is about (e.g. `fix(some-package): some fix`).
 - The title's scope isn't the name of a package (e.g. a typo `fix(some-pakage): some fix`): it wouldn't add an entry to any `CHANGELOG.md`.
+- The title's scope is a package that the pull request doesn't modify, while it modifies other packages: the scope should match the pull request's changes.
 
 > [!NOTE]
 > It's run whenever a pull request is opened, pushed to, or edited (e.g. its title): fixing the title makes the check pass.

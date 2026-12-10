@@ -45,6 +45,15 @@ describe('checkPrTitle()', () => {
       'The scope vike-reac of the title "fix(vike-reac): some fix" isn\'t the name of a package (vike, vike-react)',
     )
   })
+  it("fails a title whose scope is a package that the pull request doesn't modify", () => {
+    const { ok, message } = check('fix(vike): some fix', monorepo, ['packages/vike-react/b.ts'])
+    expect(ok).toBe(false)
+    expect(message).toContain("but the pull request doesn't modify vike (it modifies vike-react)")
+    expect(message).toContain('e.g. "fix(vike-react): some fix"')
+  })
+  it('passes any package as scope if the pull request modifies no package', () => {
+    expect(check('fix(vike): update dependency', monorepo, ['pnpm-lock.yaml']).ok).toBe(true)
+  })
   it("passes a title that doesn't add a CHANGELOG.md entry", () => {
     const changedFiles = ['packages/vike/a.ts', 'packages/vike-react/b.ts']
     for (const title of ['chore: update deps', 'docs(website): some docs', 'refactor: some refactor', 'improve']) {

@@ -1,7 +1,6 @@
-# Checks the title of pull requests: it's the commit message of the squash merge, which release-me uses for CHANGELOG.md
-# - Fails if the title adds an entry to several CHANGELOG.md files (e.g. `fix: some fix` that modifies several packages of a monorepo)
-# - Fails if the title's scope isn't the name of a package (e.g. a typo `fix(some-pakage): some fix`): it adds no entry to any CHANGELOG.md
-# - Runs when opening a pull request, pushing to it, or editing it (e.g. its title)
+# Correct PR title:
+# - `fix(some-package):` matches the PR's changes
+# - `fix:` forbidden if the PR affects multiple packages
 
 # DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`
 
@@ -9,6 +8,7 @@ name: Check PR title
 
 on:
   pull_request:
+    # `edited`: also upon editing the PR's title
     types: [opened, edited, synchronize, reopened]
 
 permissions:
