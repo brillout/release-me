@@ -233,7 +233,8 @@ Run locally, these commands use the environment variable `GITHUB_TOKEN`, or else
 
 You can let a GitHub Action check the title of pull requests: when merging a pull request with **Squash and merge**, its title is the commit message that `@brillout/release-me` uses for `CHANGELOG.md`.
 
-It's only for monorepos (repositories with several packages): `init` sets it up only if your repository has several packages.
+> [!NOTE]
+> It's only for [monorepos](#monorepo): `init` sets it up only if your repository has several packages.
 
 To set it up, run the following command which will create a `.github/workflows/release-lint.yml` file.
 
