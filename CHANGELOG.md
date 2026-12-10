@@ -1,3 +1,12 @@
+## [0.5.13](https://github.com/brillout/release-me/compare/v0.5.12...v0.5.13) (2026-12-10)
+
+
+### Features
+
+* GitHub Action check-pr-title.yml that fails pull requests whose title adds the wrong CHANGELOG.md entries ([#52](https://github.com/brillout/release-me/issues/52)) ([ca3d52f](https://github.com/brillout/release-me/commit/ca3d52f14b1f5321022c13e224db026b12e9c294))
+
+
+
 ## [0.5.12](https://github.com/brillout/release-me/compare/v0.5.11...v0.5.12) (2026-11-30)
 
 
