@@ -1,3 +1,13 @@
+## [0.5.14](https://github.com/brillout/release-me/compare/v0.5.13...v0.5.14) (2026-12-10)
+
+
+### Bug Fixes
+
+* `$ pnpm exec release-me commit` links to the package's npm versions and to the GitHub Action run ([#55](https://github.com/brillout/release-me/issues/55)) ([3c59a92](https://github.com/brillout/release-me/commit/3c59a92985b1cf94f70eba6c32f4b86ecefacb9e))
+* when release-npm.yml lacks the npm <=> GitHub connection, recommend `$ pnpm exec release-me npm-connection` ([#54](https://github.com/brillout/release-me/issues/54)) ([4dbede6](https://github.com/brillout/release-me/commit/4dbede6cbc0653768092dfe00360743fa4d1a224))
+
+
+
 ## [0.5.13](https://github.com/brillout/release-me/compare/v0.5.12...v0.5.13) (2026-12-10)
 
 
