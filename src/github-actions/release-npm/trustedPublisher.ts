@@ -1,4 +1,3 @@
-export { getTrustedPublisherSteps }
 export { getTrustedPublisherManual }
 export { getAccessLink }
 
@@ -34,7 +33,9 @@ function getTrustedPublisherManual(packageNames: string[], repo: string | null):
     packageNames.length === 1 ? 'the trusted publisher' : 'the trusted publishers'
   } of ${packageNames.map((p) => pc.cyan(p)).join(', ')}`
   return [
-    `Set up ${trustedPublisher} on npmjs.com:`,
+    `Set up ${trustedPublisher} on npmjs.com (or, if ${
+      packageNames.length === 1 ? 'it already has one' : 'a package already has one'
+    }, check that it matches):`,
     ...getTrustedPublisherSteps(packageNames, repo),
     `   ${pc.bold(
       '⚠️  Use it within 2 days',

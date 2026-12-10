@@ -5,6 +5,7 @@ export { npmConnection }
 // 2. With login (2FA): the connections npm has (`$ npm trust list`), and whether they're the ones of release-npm.yml.
 // 3. The steps that fix them (see ./steps.ts): add the missing connections, commit-release to persist them, and delete
 //    the other ones (e.g. the ones of another workflow, or of another repository).
+// With --manual: only 1., then the manual steps (the user sets up the connections on npmjs.com).
 
 import pc from '@brillout/picocolors'
 import { getCommitReleaseStep, getConnectStep, logConnected, type ConnectStep } from './release-npm/connectionSteps.ts'
@@ -28,7 +29,7 @@ import { assertInstalledAtRoot, getFilesInsideDir, getMonorepoRootDir, getReleas
 import { askConfirmation, isTerminal } from '../utils/ask.ts'
 import { assertUsage, highlightCommand, logDetail, logTitle } from '../utils.ts'
 
-async function npmConnection() {
+async function npmConnection({ manual }: { manual: boolean }) {
   const monorepoRootDir = await getMonorepoRootDir()
   assertInstalledAtRoot(monorepoRootDir)
   assertPnpm(monorepoRootDir)
@@ -50,9 +51,9 @@ async function npmConnection() {
   for (const packageName of packageNames) logPublishingStatus(packageName, statuses.get(packageName)!)
   const packageNamesOnNpm = packageNames.filter((p) => ['in-use', 'not-in-use'].includes(statuses.get(p)!.status))
 
-  // 2. The connections npm has
-  const npmUnavailableReason = packageNamesOnNpm.length > 0 ? await getNpmUnavailableReason() : null
-  const trustedPublishers = await readTrustedPublishers(packageNamesOnNpm, repo, npmUnavailableReason)
+  // 2. The connections npm has (they require npm's login and 2FA, which the manual steps don't)
+  const npmUnavailableReason = packageNamesOnNpm.length > 0 && !manual ? await getNpmUnavailableReason() : null
+  const trustedPublishers = manual ? null : await readTrustedPublishers(packageNamesOnNpm, repo, npmUnavailableReason)
 
   // 3. The steps that fix them
   const { connectSteps, deleteSteps, packagesToKeep } = getFixSteps(
@@ -78,8 +79,9 @@ async function npmConnection() {
     return
   }
 
-  logTitle('Set up')
-  const outcomes = await runSteps(steps)
+  // The manual steps are the ones of the steps that aren't run
+  if (!manual) logTitle('Set up')
+  const outcomes = manual ? new Map(steps.map((step) => [step, 'unchecked'] as const)) : await runSteps(steps)
   logConnected(connectSteps, outcomes, packageNames)
   logNpmConnectionManualSteps(steps, outcomes, { connectSteps, commitReleaseStep, packageJsonSteps, repo })
 }
