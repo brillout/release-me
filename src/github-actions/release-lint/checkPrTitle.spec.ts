@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import pc from '@brillout/picocolors'
-import { checkPrTitle } from './prTitle.ts'
+import { checkPrTitle } from './checkPrTitle.ts'
 
 const monorepo = [
   { packageName: 'vike', packageRootDirRelative: 'packages/vike' },

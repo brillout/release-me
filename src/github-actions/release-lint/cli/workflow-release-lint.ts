@@ -1,12 +1,12 @@
 export { workflowReleaseLint }
 
 // `$ pnpm exec release-me workflow-release-lint`, run by the GitHub Action (see ../../workflowFiles.ts), fails if the
-// title of the PR doesn't add the right CHANGELOG.md entries (see ../prTitle.ts).
+// title of the PR doesn't add the right CHANGELOG.md entries (see ../checkPrTitle.ts).
 
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fail } from '../../utils/fail.ts'
-import { checkPrTitle } from '../prTitle.ts'
+import { checkPrTitle } from '../checkPrTitle.ts'
 import { getFilesInsideDir, getMonorepoRootDir, getReleaseMePackages } from '../../../releaseMe.ts'
 
 async function workflowReleaseLint() {
