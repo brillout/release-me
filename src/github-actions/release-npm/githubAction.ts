@@ -11,10 +11,11 @@ export { triggerCommitRelease }
 
 import execa from 'execa'
 import pc from '@brillout/picocolors'
-import { assertUsage, highlightCommand, logDetail, logTitle, run } from '../../utils.ts'
+import { assertUsage, highlightCommand, logDetail, logTitle } from '../../utils.ts'
 import { releaseNpmWorkflowFile } from '../workflowFiles.ts'
 import { isMissingOnNpm } from './npmRegistry.ts'
 import { getGitHubRepo, noGitHubRepoMessage, parseGitHubRepo } from '../utils/githubRepo.ts'
+import { getCurrentBranch } from '../utils/git.ts'
 import { getRunWorkflowCta, getWorkflowLink } from '../utils/workflowLink.ts'
 import type { PackageJson } from '../../releaseMe.ts'
 
@@ -23,18 +24,18 @@ import type { PackageJson } from '../../releaseMe.ts'
 async function logStableRelease(gitTag: string, packageSpec: string) {
   logTitle('npm publish')
   const workflowLink = getWorkflowLink(releaseNpmWorkflowFile, await getGitHubRepo())
-  logWillPublish(
-    packageSpec,
-    workflowLink,
-    `If it fails, you can retry it: ${getRunWorkflowCta(
-      workflowLink,
-      `select the tag ${pc.bold(gitTag)} in ${pc.bold('Use workflow from')}`,
-    )}.`,
+  const retry = getRunWorkflowCta(workflowLink, `select the tag ${pc.bold(gitTag)} in ${pc.bold('Use workflow from')}`)
+  console.log(
+    `GitHub Action ${pc.bold(releaseNpmWorkflowFile.fileName)} will publish ${pc.cyan(
+      packageSpec,
+    )} to npm: ${workflowLink}`,
   )
+  console.log(pc.dim(`(If it fails, you can retry it: ${retry}.)`))
 }
 
-async function triggerCommitRelease(packageName: string, versionNew: string, commitHash: string) {
-  logTitle('Trigger commit release')
+/** @param cwd A directory of the Git repository */
+async function triggerCommitRelease(packageName: string, versionNew: string, commitHash: string, cwd: string) {
+  logTitle('Commit release')
   const repo = await getGitHubRepo()
   assertUsage(repo, `${noGitHubRepoMessage}.`)
   const workflowLink = getWorkflowLink(releaseNpmWorkflowFile, repo)
@@ -53,8 +54,27 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
     )
     return
   }
-  await run([
-    'gh',
+  const workflowRun = await runCommitReleaseWorkflow(repo, commitHash, packageName, runWorkflow)
+  const branch = await getCurrentBranch(cwd)
+  // Detached HEAD: no branch
+  const released = branch ? pc.bold(branch) : `the commit ${pc.bold(commitHash.slice(0, 7))}`
+  console.log(`${pc.green('✓')} Released ${released} as ${packageSpec}`)
+  console.log('Inspect:')
+  const links = [
+    pc.underline(`https://www.npmjs.com/package/${packageName}?activeTab=versions`),
+    ...(workflowRun
+      ? [pc.underline(workflowRun.url), pc.dim(`gh run view ${workflowRun.id}`)]
+      : [workflowLink, pc.dim(`gh run list --workflow=${releaseNpmWorkflowFile.fileName}`)]),
+  ]
+  for (const link of links) console.log(`- ${link}`)
+}
+
+/**
+ * Runs the GitHub Action release-npm.yml (its **Run workflow** button) for the commit `commitHash`.
+ * @returns The workflow run it created, or `null` if GitHub didn't say (e.g. GitHub Enterprise Server, or an old `gh`)
+ */
+async function runCommitReleaseWorkflow(repo: string, commitHash: string, packageName: string, runWorkflow: string) {
+  const ghArgs = [
     'workflow',
     'run',
     releaseNpmWorkflowFile.fileName,
@@ -64,12 +84,13 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
     `commit_release__commit_ref=${commitHash}`,
     '-f',
     `commit_release__package_name=${packageName}`,
-  ])
-  logWillPublish(
-    packageSpec,
-    workflowLink,
-    `You can also commit-release any commit you trust: ${getRunWorkflowCta(workflowLink)}.`,
-  )
+  ]
+  // Its stdout isn't a terminal: `$ gh` prints only the URL of the workflow run it created
+  const { failed, stdout, all: output } = await execa('gh', ghArgs, { all: true, reject: false })
+  if (failed) throw getAbortError(`${pc.cyan('gh')} failed`, ghArgs, output, runWorkflow)
+  // E.g. https://github.com/vikejs/vike/actions/runs/48576173827
+  const match = /https:\/\/\S+\/actions\/runs\/(\d+)/.exec(stdout)
+  return match ? { url: match[0], id: match[1]! } : null
 }
 
 /** The GitHub Action can't publish a package that isn't on npm yet: npm can't set up a trusted publisher for it */
@@ -130,20 +151,19 @@ async function checkCommitOnGitHub(repo: string, commitHash: string, runWorkflow
     const reason = isMissingCommit
       ? `GitHub (${repo}) doesn't have the commit ${commitHash.slice(0, 7)} — push it first`
       : `${pc.cyan('gh')} failed`
-    throw new Error(
-      [
-        pc.red(pc.bold(`Release aborted, because ${reason}.`)),
-        output && `${pc.dim(`$ gh ${ghArgs.join(' ')}`)}\n${output}`,
-        !isMissingCommit && `Alternatively, ${runWorkflow}.`,
-      ]
-        .filter(Boolean)
-        .join('\n'),
-    )
+    throw getAbortError(reason, ghArgs, output, isMissingCommit ? null : runWorkflow)
   }
 }
 
-function logWillPublish(packageSpec: string, workflowLink: string, hint: string) {
-  const workflow = pc.bold(releaseNpmWorkflowFile.fileName)
-  console.log(`GitHub Action ${workflow} will publish ${pc.cyan(packageSpec)} to npm: ${workflowLink}`)
-  console.log(pc.dim(`(${hint})`))
+/** @param runWorkflow How to release without release-me (`null` if it can't help) */
+function getAbortError(reason: string, ghArgs: string[], output: string | undefined, runWorkflow: string | null) {
+  return new Error(
+    [
+      pc.red(pc.bold(`Release aborted, because ${reason}.`)),
+      output && `${pc.dim(`$ gh ${ghArgs.join(' ')}`)}\n${output}`,
+      runWorkflow && `Alternatively, ${runWorkflow}.`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  )
 }
