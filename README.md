@@ -246,9 +246,9 @@ pnpm exec release-me init --lint
 > [!NOTE]
 > It's only meant for [monorepos](#monorepo).
 
-The check fails if the PR title:
-- Has no scope while the PR modifies several packages (e.g. `fix: some fix`): the commit would add an entry to the `CHANGELOG.md` of each package.
-- Has a scope that doesn't match the PR's changes (e.g. `fix(some-package): some fix` while the PR doesn't modify `some-package`).
+The GitHub Action fails when:
+- `fix(some-package):` doesn't match the PR's changes
+- `fix:` is used while the PR affects multiple packages
 
 > [!NOTE]
 > It's run whenever a PR is opened, pushed to, or edited (e.g. its title): fixing the title makes the check pass.
