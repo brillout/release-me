@@ -10,12 +10,13 @@ export type { WorkflowFile }
 export type { WorkflowFileOptions }
 export type { WriteResult }
 
-// The GitHub Actions of release-me, see https://github.com/brillout/release-me#github-action-npm-release and https://github.com/brillout/release-me#github-action-github-release
+// The GitHub Actions of release-me, see https://github.com/brillout/release-me#github-action-npm-release, https://github.com/brillout/release-me#github-action-github-release, and https://github.com/brillout/release-me#github-action-pr-title-check
 // - .github/workflows/release-npm.yml publishes to npm.
 //   (release-me 0.5.0 named it release.yml: `$ pnpm exec release-me init` renames it.)
 // - .github/workflows/release-github.yml keeps GitHub Releases in sync with CHANGELOG.md.
+// - .github/workflows/check-pr-title.yml checks that the title of pull requests adds the right CHANGELOG.md entries.
 // They're copies of release-me's own workflow files (shipped in the npm package): `$ pnpm exec release-me init` creates and updates them.
-// A repository sets up both or only one of them (`$ pnpm exec release-me init --npm` or `--github`).
+// A repository sets up all or only some of them (`$ pnpm exec release-me init --npm`, `--github`, or `--pr-title`).
 // If the ones it sets up aren't copies of the installed release-me's (e.g. after upgrading release-me), releases update and commit them (stable releases also push the commit), except commit releases on a branch other than main, which abort.
 
 import * as fs from 'fs'
@@ -32,7 +33,7 @@ type WorkflowFile = {
   fileName: string
   filePath: string
   /** The option of `$ pnpm exec release-me init` that sets it up */
-  option: 'npm' | 'github'
+  option: 'npm' | 'github' | 'prTitle'
   /** The command the workflow runs, which tells release-me's workflow file apart from a file of the same name that has nothing to do with release-me */
   command: string
   /** Why the workflow file is outdated, and how to fix it */
@@ -69,7 +70,12 @@ const releaseGitHubWorkflowFile = getWorkflowFile(
   'github',
   'pnpm exec release-me generate-github-releases',
 )
-const workflowFiles = [releaseNpmWorkflowFile, releaseGitHubWorkflowFile]
+const checkPrTitleWorkflowFile = getWorkflowFile(
+  'check-pr-title.yml',
+  'prTitle',
+  'pnpm exec release-me workflow-check-pr-title',
+)
+const workflowFiles = [releaseNpmWorkflowFile, releaseGitHubWorkflowFile, checkPrTitleWorkflowFile]
 
 const thisPackageRootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -186,7 +192,7 @@ function getWorkflowFilesSetUp(monorepoRootDir: string): WorkflowFile[] {
 type WorkflowFileOptions = Partial<Record<WorkflowFile['option'], boolean>>
 /**
  * The workflow files that `$ pnpm exec release-me init` creates or updates:
- * - the ones of the options (`--npm`, `--github`), or else
+ * - the ones of the options (`--npm`, `--github`, `--pr-title`), or else
  * - the ones that the repository already has (so that re-running `init`, e.g. after upgrading release-me, doesn't add one), or else
  * - all of them.
  */

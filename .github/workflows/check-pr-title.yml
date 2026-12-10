@@ -1,0 +1,32 @@
+# Checks the title of pull requests: it's the commit message of the squash merge, which release-me uses for CHANGELOG.md
+# - Fails if the title adds an entry to several CHANGELOG.md files (e.g. `fix: some fix` that modifies several packages of a monorepo)
+# - Fails if the title's scope isn't the name of a package (e.g. a typo `fix(some-pakage): some fix`): it adds no entry to any CHANGELOG.md
+# - Runs when opening a pull request, pushing to it, or editing it (e.g. its title)
+
+# DON'T MODIFY THIS FILE: it's a copy created, updated, and owned by `$ pnpm exec release-me init`
+
+name: Check PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  check_pr_title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - uses: actions/checkout@v7
+        with:
+          # The merge commit of the pull request (checked out by default) and its parents: its diff with its first parent
+          # (the base branch) is the diff of the squash merge
+          fetch-depth: 2
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --ignore-scripts
+      - run: pnpm exec release-me workflow-check-pr-title
+        # Automatically provided: GITHUB_EVENT_NAME and GITHUB_EVENT_PATH (the pull request and its title)

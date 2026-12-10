@@ -1,9 +1,10 @@
 export { init }
 
-// `$ pnpm exec release-me init [--npm] [--github]` creates (or updates) .github/workflows/release-npm.yml and/or
-// .github/workflows/release-github.yml (see getWorkflowFilesToInit()), then sets up the rest on behalf of the user (see
-// ./steps.ts): the package.json fields the GitHub Actions require, npm's trusted publishers, the push, the commit release
-// that persists the new trusted publishers, and the first sync of GitHub Releases.
+// `$ pnpm exec release-me init [--npm] [--github] [--pr-title]` creates (or updates) .github/workflows/release-npm.yml,
+// .github/workflows/release-github.yml, and/or .github/workflows/check-pr-title.yml (see getWorkflowFilesToInit()), then
+// sets up the rest on behalf of the user (see ./steps.ts): the package.json fields the GitHub Actions require, npm's
+// trusted publishers, the push, the commit release that persists the new trusted publishers, and the first sync of
+// GitHub Releases.
 
 import * as fs from 'fs'
 import pc from '@brillout/picocolors'
