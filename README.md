@@ -254,9 +254,6 @@ The check fails if the PR title:
 > It's run whenever a PR is opened, pushed to, or edited (e.g. its title): fixing the title makes the check pass.
 
 > [!NOTE]
-> It only checks the PR title.
-
-> [!NOTE]
 > It's optional: omit/remove the GitHub Action to opt out of this feature.
 
 <br/>
