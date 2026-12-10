@@ -56,8 +56,11 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
   }
   const workflowRun = await runCommitReleaseWorkflow(repo, commitHash, packageName, runWorkflow)
   const branch = await getCurrentBranch(cwd)
+  const commitHashShort = commitHash.slice(0, 7)
   // Detached HEAD: no branch
-  const releasing = branch ? pc.bold(branch) : `the commit ${pc.bold(commitHash.slice(0, 7))}`
+  const releasing = branch
+    ? `${pc.bold(branch)} (${pc.dim(commitHashShort)})`
+    : `the commit ${pc.bold(commitHashShort)}`
   console.log(`${pc.green('✓')} Releasing ${releasing} as ${pc.bold(packageSpec)}`)
   console.log('Progress:')
   const links = [
