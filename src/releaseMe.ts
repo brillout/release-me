@@ -32,6 +32,7 @@ import * as semver from 'semver'
 import { runCommand, assertUsage, logCommand, logDetail, logTitle, run, run__return } from './utils.ts'
 import { askConfirmation } from './utils/ask.ts'
 import { getGitTagPrefix, type GitTag, type GitTagPrefix } from './utils/gitTag.ts'
+import { getScopePackageNames } from './utils/commitScope.ts'
 import {
   abortIfNotOnNpm,
   abortIfRepositoryMismatch,
@@ -358,7 +359,8 @@ async function writeChangeLog(
 
   generator.options({
     // Which commits the package's CHANGELOG.md includes:
-    // - A commit with a scope (e.g. `fix(some-package): some commit`): only if the scope is the package's name.
+    // - A commit with a scope (e.g. `fix(some-package): some commit`, or `fix(some-package,other-package): some commit`):
+    //   only if the scope names the package.
     // - A commit without scope (e.g. `fix: some commit`), with several packages: only if it modifies a file within the
     //   package's root directory.
     transformCommit(commit, params) {
@@ -366,7 +368,7 @@ async function writeChangeLog(
       const { scope } = commit
       assert(scope === null || scope === undefined || typeof scope === 'string')
       if (scope) {
-        if (scope !== packageName) return null
+        if (!getScopePackageNames(scope).includes(packageName)) return null
       } else if (commitsOfPackageRootDir && !commitsOfPackageRootDir.has(commit.hash!)) {
         return null
       }

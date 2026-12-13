@@ -146,10 +146,10 @@ BREAKING CHANGE: Replace `someFunction(someArg)` with `someFunction({ someArg })
 
 ### Monorepo
 
-Each package has its own `CHANGELOG.md` (`packages/my-package/CHANGELOG.md`), with the following commits:
+Each package has its own `CHANGELOG.md`, e.g. `packages/my-package/CHANGELOG.md` lists the commits with:
 
-- If the commit has a scope (e.g. `fix(some-package): some commit`), it is included only if the scope matches the package's `package.json#name`.
-- If the commit has no scope (e.g. `fix: some commit`), it is included only if it modifies a file within the package's root directory (i.e. the directory where the package's `package.json` lives).
+- A matching scope, e.g. `fix(my-package):` or `feat(my-package,some-other-package):`
+- No scope (e.g. `fix:`), if it modifies a file inside `packages/my-package/`
 
 > [!NOTE]
 > You can use [[GitHub Action] Release Lint](#github-action-release-lint) to ensure PR titles use the right scope.

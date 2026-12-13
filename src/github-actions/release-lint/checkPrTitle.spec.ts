@@ -51,6 +51,44 @@ describe('checkPrTitle()', () => {
     expect(message).toContain("but the PR doesn't modify vike (it modifies vike-react)")
     expect(message).toContain('e.g. "fix(vike-react): some fix"')
   })
+  it('suggests listing the packages when a title without scope modifies several packages', () => {
+    const { message } = check('fix: some fix', monorepo, ['packages/vike/a.ts', 'packages/vike-react/b.ts'])
+    expect(message).toContain(
+      'or, if the change is about each of them, their names separated by commas: "fix(vike,vike-react): some fix"',
+    )
+  })
+  it('passes a title whose scope lists packages that the PR modifies', () => {
+    const changedFiles = ['packages/vike/a.ts', 'packages/vike-react/b.ts']
+    for (const title of ['fix(vike,vike-react): some fix', 'fix(vike, vike-react): some fix']) {
+      const { ok, message } = check(title, monorepo, changedFiles)
+      expect(ok).toBe(true)
+      expect(message).toContain('CHANGELOG.md of vike, vike-react.')
+    }
+  })
+  it("fails a title whose scope lists a name that isn't a package", () => {
+    const changedFiles = ['packages/vike/a.ts', 'packages/vike-react/b.ts']
+    const { ok, message } = check('fix(vike,vike-reac): some fix', monorepo, changedFiles)
+    expect(ok).toBe(false)
+    expect(message).toContain(
+      'The scope vike,vike-reac of the title "fix(vike,vike-reac): some fix" names vike-reac, which isn\'t a package (vike, vike-react)',
+    )
+    expect(message).toContain('e.g. "fix(vike): some fix"')
+    expect(check('fix(vik,vike-reac): some fix', monorepo, changedFiles).message).toContain(
+      "names vik, vike-reac, which aren't packages",
+    )
+  })
+  it('fails a title whose scope is empty', () => {
+    const { ok, message } = check('fix(,): some fix', monorepo, ['packages/vike/a.ts'])
+    expect(ok).toBe(false)
+    expect(message).toContain("isn't the name of a package")
+    expect(message).toContain('e.g. "fix(vike): some fix"')
+  })
+  it("fails a title whose scope lists a package that the PR doesn't modify", () => {
+    const { ok, message } = check('fix(vike,vike-react): some fix', monorepo, ['packages/vike-react/b.ts'])
+    expect(ok).toBe(false)
+    expect(message).toContain("adds an entry to the CHANGELOG.md of vike, but the PR doesn't modify vike")
+    expect(message).toContain('e.g. "fix(vike-react): some fix"')
+  })
   it('passes any package as scope if the PR modifies no package', () => {
     expect(check('fix(vike): update dependency', monorepo, ['pnpm-lock.yaml']).ok).toBe(true)
   })
