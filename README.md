@@ -125,10 +125,10 @@ That's it.
 
 ## Conventional Commits
 
-Follow Conventional Commits ([conventionalcommits.org](https://www.conventionalcommits.org)), so that `@brillout/release-me` can generate `CHANGELOG.md` using your commit messages:
+Follow Conventional Commits ([conventionalcommits.org](https://www.conventionalcommits.org)) so that `CHANGELOG.md` lists all commits prefixed with:
 
-- `fix:` => bug fix or some polishing (e.g. improved error message).
-- `feat:` => new feature, i.e. new functionality.
+- `fix:` => improves existing functionality (e.g. bug fix)
+- `feat:` => adds new functionality
 
 For breaking changes, append `BREAKING CHANGE:` to the commit message:
 
@@ -139,7 +139,7 @@ BREAKING CHANGE: Replace `someFunction(someArg)` with `someFunction({ someArg })
 ```
 
 > [!NOTE]
-> When introducing a breaking change, in order to respect the [semver](https://semver.org) convention, don't `$ pnpm exec release-me patch` but `$ pnpm exec release-me major` instead (or `$ pnpm exec release-me minor` if your package's version is `0.y.z`).
+> When introducing a breaking change, we recommend respecting [semver](https://semver.org) — don't `$ pnpm exec release-me patch` but `$ pnpm exec release-me major` instead (or `$ pnpm exec release-me minor` if your package's version is `0.y.z`).
 
 > [!NOTE]
 > If the repository has only one package, `CHANGELOG.md` can live either at the repository root or inside the directory containing the package's `package.json` file. (You can move it: `@brillout/release-me` automatically finds it.)
