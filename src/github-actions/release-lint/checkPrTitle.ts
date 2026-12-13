@@ -4,14 +4,17 @@ export type { PrTitleCheck }
 // Whether the title of a PR, used as the commit message of its squash merge, adds the right CHANGELOG.md
 // entries. It mirrors which commits a package's CHANGELOG.md includes (see writeChangeLog() in ../../releaseMe.ts):
 // - A commit with a scope (e.g. `fix(some-package): some commit`): only the CHANGELOG.md of the package named by the scope.
+//   A change about several packages lists them, separated by commas (e.g. `fix(some-package,other-package): some commit`):
+//   the CHANGELOG.md of each.
 // - A commit without scope (e.g. `fix: some commit`), with several packages: the CHANGELOG.md of each package whose root
 //   directory it modifies, which is error prone when it modifies several (see https://github.com/brillout/release-me/issues/50).
 // The title fails the check if:
 // - It has no scope while the PR modifies several packages: it adds an entry to several CHANGELOG.md files.
-// - Its scope isn't the name of a package (e.g. a typo): no CHANGELOG.md includes it.
-// - Its scope is a package that the PR doesn't modify, while it modifies other packages.
+// - Its scope names something that isn't a package (e.g. a typo): no CHANGELOG.md includes it.
+// - Its scope names a package that the PR doesn't modify, while it modifies other packages.
 
 import pc from '@brillout/picocolors'
+import { getScopePackageNames } from '../../utils/commitScope.ts'
 
 type Package = { packageName: string; packageRootDirRelative: string }
 type PrTitleCheck = { ok: boolean; message: string }
@@ -45,33 +48,51 @@ function checkPrTitle(
             changedFiles.some((filePath) => isInside(filePath, packageRootDirRelative)),
           )
           .map(({ packageName }) => packageName)
-  const fixScope = (packageName: string) =>
-    `Change the scope to the name of the package the change is about, e.g. ${pc.bold(
-      `"${type}(${packageName}): ${subject}"`,
+  const fixScope = (scopePackageNames: string[]) =>
+    `Change the scope to the name of the package the change is about, or to the names of the packages separated by commas, e.g. ${pc.bold(
+      `"${type}(${scopePackageNames.join(',')}): ${subject}"`,
     )}.`
 
   if (scope) {
-    if (!packageNames.includes(scope)) {
+    const scopePackageNames = getScopePackageNames(scope)
+    const scopePackages = scopePackageNames.filter((name) => packageNames.includes(name))
+    const notPackages = scopePackageNames.filter((name) => !packageNames.includes(name))
+    const fixScopePackages = scopePackages.length > 0 ? scopePackages : [packagesModified[0] ?? packageNames[0]!]
+    // A single name (or none, e.g. `fix(,): some fix`) that isn't a package
+    if (scopePackageNames.length <= 1 && scopePackages.length === 0) {
       return {
         ok: false,
         message: `The scope ${pc.cyan(scope)} of the title ${titleLabel} isn't the name of a package (${formatList(
           packageNames,
-        )}): it doesn't add an entry to any CHANGELOG.md. ${fixScope(packagesModified[0] ?? packageNames[0]!)}`,
+        )}): it doesn't add an entry to any CHANGELOG.md. ${fixScope(fixScopePackages)}`,
+      }
+    }
+    if (notPackages.length > 0) {
+      return {
+        ok: false,
+        message: `The scope ${pc.cyan(scope)} of the title ${titleLabel} names ${formatList(notPackages)}, which ${
+          notPackages.length > 1 ? "aren't packages" : "isn't a package"
+        } (${formatList(packageNames)}). ${fixScope(fixScopePackages)}`,
       }
     }
     // The scope must match the changes of the PR. A PR that modifies no package (e.g. it only
     // updates pnpm-lock.yaml) can have any package as scope.
-    if (packagesModified.length > 0 && !packagesModified.includes(scope)) {
+    const notModified = scopePackageNames.filter((name) => !packagesModified.includes(name))
+    if (packagesModified.length > 0 && notModified.length > 0) {
+      const scopeModified = scopePackageNames.filter((name) => packagesModified.includes(name))
       return {
         ok: false,
-        message: `The title ${titleLabel} adds an entry to the CHANGELOG.md of ${pc.cyan(
-          scope,
-        )}, but the PR doesn't modify ${pc.cyan(scope)} (it modifies ${formatList(packagesModified)}). ${fixScope(
-          packagesModified[0]!,
-        )}`,
+        message: `The title ${titleLabel} adds an entry to the CHANGELOG.md of ${formatList(
+          notModified,
+        )}, but the PR doesn't modify ${formatList(notModified)} (it modifies ${formatList(
+          packagesModified,
+        )}). ${fixScope(scopeModified.length > 0 ? scopeModified : [packagesModified[0]!])}`,
       }
     }
-    return { ok: true, message: `The title ${titleLabel} adds an entry to the CHANGELOG.md of ${pc.cyan(scope)}.` }
+    return {
+      ok: true,
+      message: `The title ${titleLabel} adds an entry to the CHANGELOG.md of ${formatList(scopePackageNames)}.`,
+    }
   }
 
   if (packagesModified.length > 1) {
@@ -81,6 +102,8 @@ function checkPrTitle(
         packagesModified,
       )}), so the title ${titleLabel} adds an entry to the CHANGELOG.md of each. Add the name of the package the change is about as the title's scope, e.g. ${pc.bold(
         `"${type}(${packagesModified[0]}): ${subject}"`,
+      )}, or, if the change is about each of them, their names separated by commas: ${pc.bold(
+        `"${type}(${packagesModified.join(',')}): ${subject}"`,
       )}.`,
     }
   }

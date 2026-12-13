@@ -149,6 +149,7 @@ BREAKING CHANGE: Replace `someFunction(someArg)` with `someFunction({ someArg })
 Each package has its own `CHANGELOG.md` (`packages/my-package/CHANGELOG.md`), with the following commits:
 
 - If the commit has a scope (e.g. `fix(some-package): some commit`), it is included only if the scope matches the package's `package.json#name`.
+  A commit about several packages lists them, separated by commas (e.g. `fix(some-package,other-package): some commit`): it is included in the `CHANGELOG.md` of each.
 - If the commit has no scope (e.g. `fix: some commit`), it is included only if it modifies a file within the package's root directory (i.e. the directory where the package's `package.json` lives).
 
 > [!NOTE]
@@ -245,7 +246,7 @@ pnpm exec release-me init --lint
 
 The GitHub Action fails when:
 - `fix(some-package):` (or `feat(some-package):`, ...) doesn't match the PR's changes
-- `fix:` (or `feat:`, ...) while the PR affects multiple packages
+- `fix:` (or `feat:`, ...) while the PR affects multiple packages: use `fix(some-package):`, or `fix(some-package,other-package):` if the change is about each of them
 
 > [!NOTE]
 > It's only meant for [monorepos](#monorepo).
