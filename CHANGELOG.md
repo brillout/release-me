@@ -1,3 +1,12 @@
+## [0.5.17](https://github.com/brillout/release-me/compare/v0.5.16...v0.5.17) (2026-12-13)
+
+
+### Features
+
+* a commit's scope can list several packages, e.g. `fix(some-package,other-package): some fix` ([#59](https://github.com/brillout/release-me/issues/59)) ([f0db6ea](https://github.com/brillout/release-me/commit/f0db6eaae6c5f080f6a16ba09a10f3077d8fea01))
+
+
+
 ## [0.5.16](https://github.com/brillout/release-me/compare/v0.5.15...v0.5.16) (2026-12-10)
 
 
