@@ -1,3 +1,12 @@
+## [0.5.18](https://github.com/brillout/release-me/compare/v0.5.17...v0.5.18) (2026-12-14)
+
+
+### Bug Fixes
+
+* support the `!` of breaking changes, e.g. `feat!: some feature` ([#60](https://github.com/brillout/release-me/issues/60)) ([8bea57a](https://github.com/brillout/release-me/commit/8bea57a37867da6feda2360912eec10e0f3bc883))
+
+
+
 ## [0.5.17](https://github.com/brillout/release-me/compare/v0.5.16...v0.5.17) (2026-12-13)
 
 
