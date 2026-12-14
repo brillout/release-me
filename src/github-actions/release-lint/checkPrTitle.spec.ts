@@ -17,8 +17,20 @@ describe('checkPrTitle()', () => {
   it('fails a title without scope that modifies several packages', () => {
     const { ok, message } = check('fix: some fix', monorepo, ['packages/vike/a.ts', 'packages/vike-react/b.ts'])
     expect(ok).toBe(false)
-    expect(message).toContain('several packages (vike, vike-react)')
-    expect(message).toContain('e.g. "fix(vike): some fix"')
+    expect(message).toBe(
+      [
+        'The PR modifies several packages (vike, vike-react): the title "fix: some fix" needs a scope naming the packages whose CHANGELOG.md should list it, e.g.:',
+        `- "fix(vike): some fix" (only vike's CHANGELOG.md)`,
+        '- "fix(vike,vike-react): some fix" (the CHANGELOG.md of each)',
+      ].join('\n'),
+    )
+  })
+  it('suggests first the package that a title without scope modifies the most files of', () => {
+    const changedFiles = ['packages/vike/a.ts', 'packages/vike-react/b.ts', 'packages/vike-react/c.ts']
+    const { message } = check('fix: some fix', monorepo, changedFiles)
+    expect(message).toContain('several packages (vike-react, vike)')
+    expect(message).toContain(`- "fix(vike-react): some fix" (only vike-react's CHANGELOG.md)`)
+    expect(message).toContain('- "fix(vike-react,vike): some fix" (the CHANGELOG.md of each)')
   })
   it('passes a title without scope that modifies one package', () => {
     const { ok, message } = check('feat: some feature', monorepo, ['packages/vike-react/b.ts', 'README.md'])
@@ -50,12 +62,6 @@ describe('checkPrTitle()', () => {
     expect(ok).toBe(false)
     expect(message).toContain("but the PR doesn't modify vike (it modifies vike-react)")
     expect(message).toContain('e.g. "fix(vike-react): some fix"')
-  })
-  it('suggests listing the packages when a title without scope modifies several packages', () => {
-    const { message } = check('fix: some fix', monorepo, ['packages/vike/a.ts', 'packages/vike-react/b.ts'])
-    expect(message).toContain(
-      'or, if the change is about each of them, their names separated by commas: "fix(vike,vike-react): some fix"',
-    )
   })
   it('passes a title whose scope lists packages that the PR modifies', () => {
     const changedFiles = ['packages/vike/a.ts', 'packages/vike-react/b.ts']
@@ -111,8 +117,8 @@ describe('checkPrTitle()', () => {
     const { ok, message } = check('feat!: some feature', monorepo, changedFiles)
     expect(ok).toBe(false)
     expect(message).toContain('several packages (vike, vike-react)')
-    expect(message).toContain('e.g. "feat(vike)!: some feature"')
-    expect(message).toContain('separated by commas: "feat(vike,vike-react)!: some feature"')
+    expect(message).toContain(`- "feat(vike)!: some feature" (only vike's CHANGELOG.md)`)
+    expect(message).toContain('- "feat(vike,vike-react)!: some feature" (the CHANGELOG.md of each)')
     const scoped = check('feat(vike,vike-react)!: some feature', monorepo, changedFiles)
     expect(scoped.ok).toBe(true)
     expect(scoped.message).toContain('CHANGELOG.md of vike, vike-react.')
@@ -120,7 +126,7 @@ describe('checkPrTitle()', () => {
       'e.g. "fix(vike-react)!: some fix"',
     )
     // CHANGELOG.md includes a breaking change whatever its type
-    expect(check('chore!: drop Node 18', monorepo, changedFiles).message).toContain('e.g. "chore(vike)!: drop Node 18"')
+    expect(check('chore!: drop Node 18', monorepo, changedFiles).message).toContain('- "chore(vike)!: drop Node 18"')
     expect(check('chore: update deps', monorepo, changedFiles).ok).toBe(true)
   })
   it('single package: passes a title without scope, whatever files it modifies', () => {
