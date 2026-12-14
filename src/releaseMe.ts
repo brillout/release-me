@@ -47,7 +47,7 @@ import {
   updateWorkflowFilesForCommitRelease,
   updateWorkflowFilesForStableRelease,
   workflowFileAlwaysUsesExtraPackages,
-  type NpmReleaseWorkflow,
+  type ResolvedWorkflow,
 } from './github-actions/workflowFiles.ts'
 import { DEFAULT_BRANCH } from './github-actions/utils/git.ts'
 import * as path from 'path'
@@ -825,7 +825,7 @@ function logAnalysis(
   monorepoInfo: MonorepoInfo,
   monorepoRootDir: string,
   packageRootDir: string,
-  npmWorkflow: NpmReleaseWorkflow | null,
+  npmWorkflow: ResolvedWorkflow | null,
 ) {
   logTitle('Analysis result', true)
   console.log(`Package root directory: ${pc.bold(packageRootDir)} ${logDetail('process.cwd()')}`)

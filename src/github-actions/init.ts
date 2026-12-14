@@ -40,7 +40,7 @@ import {
   releaseNpmWorkflowFile,
   workflowFileHasExtraPackages,
   writeWorkflowFiles,
-  type NpmReleaseWorkflow,
+  type ResolvedWorkflow,
   type WorkflowFile,
   type WorkflowFileOptions,
   type WorkflowFileRef,
@@ -66,7 +66,7 @@ async function init(options: WorkflowFileOptions) {
   const results = writeWorkflowFiles(monorepoRootDir, workflowFilesToInit)
   const releaseNpmResult = results.find(({ workflowFile }) => workflowFile === releaseNpmWorkflowFile)
   const hasExplicitOptions = !!(options.npm || options.github || options.lint)
-  const npmWorkflow: NpmReleaseWorkflow | null = releaseNpmResult
+  const npmWorkflow: ResolvedWorkflow | null = releaseNpmResult
     ? { fileName: releaseNpmWorkflowFile.fileName, filePath: releaseNpmWorkflowFile.filePath, isManaged: true }
     : !hasExplicitOptions
       ? getNpmReleaseWorkflow(monorepoRootDir)
@@ -118,7 +118,7 @@ async function init(options: WorkflowFileOptions) {
   logInitManualSteps(steps, outcomes, npm, commitStep)
 }
 
-function logWorkflowFiles(results: WriteResult[], skipped: WorkflowFile[], npmWorkflow: NpmReleaseWorkflow | null) {
+function logWorkflowFiles(results: WriteResult[], skipped: WorkflowFile[], npmWorkflow: ResolvedWorkflow | null) {
   logTitle('GitHub Action', true)
   if (npmWorkflow && !npmWorkflow.isManaged) {
     console.log(`Using custom ${pc.bold(npmWorkflow.filePath)}`)

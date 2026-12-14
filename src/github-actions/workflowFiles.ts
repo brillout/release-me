@@ -12,7 +12,7 @@ export { workflowFileAlwaysUsesExtraPackages }
 export { workflowFileHasExtraPackages }
 export { workflowFileRunsNpmRelease }
 export { writeWorkflowFiles }
-export type { NpmReleaseWorkflow }
+export type { ResolvedWorkflow }
 export type { WorkflowFile }
 export type { WorkflowFileOptions }
 export type { WorkflowFileRef }
@@ -85,13 +85,10 @@ type WorkflowFileRef = Pick<WorkflowFile, 'fileName' | 'filePath'> & {
   /** GitHub Actions job `environment` name, or `'dynamic'` when defined via an expression (`${{ ... }}`) */
   environment?: string | 'dynamic'
 }
-type NpmReleaseWorkflow = WorkflowFileRef & { isManaged: boolean }
+type ResolvedWorkflow = WorkflowFileRef & { isManaged: boolean }
 
-/**
- * The GitHub Action that runs `workflowFile.command`: its managed default file, or a single custom
- * `.github/workflows/*.{yml,yaml}` workflow containing that command.
- */
-function getResolvedWorkflow(monorepoRootDir: string, workflowFile: WorkflowFile): NpmReleaseWorkflow | null {
+// Managed default takes precedence over a single custom `.github/workflows/*.{yml,yaml}` running `workflowFile.command`.
+function getResolvedWorkflow(monorepoRootDir: string, workflowFile: WorkflowFile): ResolvedWorkflow | null {
   if (isReleaseMeWorkflowFile(readWorkflowFile(monorepoRootDir, workflowFile), workflowFile)) {
     return {
       fileName: workflowFile.fileName,
@@ -108,7 +105,7 @@ function getResolvedWorkflow(monorepoRootDir: string, workflowFile: WorkflowFile
   }
   const matches = fileNames
     .filter((fileName) => fileName.endsWith('.yml') || fileName.endsWith('.yaml'))
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .sort()
     .map((fileName) => ({
       fileName,
       matchingJobs: findMatchingJobs(readFile(path.join(workflowsDir, fileName)), workflowFile),
@@ -136,23 +133,21 @@ function workflowFileRunsNpmRelease(monorepoRootDir: string, workflowFile: Workf
   return isReleaseMeWorkflowFile(readFile(path.join(monorepoRootDir, workflowFile.filePath)), releaseNpmWorkflowFile)
 }
 
+function commandUsesExtraPackages(tokens: string[]): boolean {
+  return tokens.some((token) => token === '--extra-packages' || token.startsWith('--extra-packages='))
+}
+
 /** Whether `workflowFile` invokes `pnpm exec release-me workflow-release-npm` with `--extra-packages` in at least one step */
 function workflowFileHasExtraPackages(monorepoRootDir: string, workflowFile: WorkflowFileRef): boolean {
-  const cmds = getMatchingWorkflowCommands(monorepoRootDir, workflowFile, releaseNpmWorkflowFile)
-  return cmds.some((tokens) =>
-    tokens.some((token) => token === '--extra-packages' || token.startsWith('--extra-packages=')),
+  return getMatchingWorkflowCommands(monorepoRootDir, workflowFile, releaseNpmWorkflowFile).some(
+    commandUsesExtraPackages,
   )
 }
 
 /** Whether every `pnpm exec release-me workflow-release-npm` invocation in `workflowFile` passes `--extra-packages` */
 function workflowFileAlwaysUsesExtraPackages(monorepoRootDir: string, workflowFile: WorkflowFileRef): boolean {
   const cmds = getMatchingWorkflowCommands(monorepoRootDir, workflowFile, releaseNpmWorkflowFile)
-  return (
-    cmds.length > 0 &&
-    cmds.every((tokens) =>
-      tokens.some((token) => token === '--extra-packages' || token.startsWith('--extra-packages=')),
-    )
-  )
+  return cmds.length > 0 && cmds.every(commandUsesExtraPackages)
 }
 
 function getMatchingWorkflowCommands(
@@ -160,9 +155,8 @@ function getMatchingWorkflowCommands(
   workflowFile: WorkflowFileRef,
   expected: WorkflowFile,
 ): string[][] {
-  const matchingJobs = findMatchingJobs(readFile(path.join(monorepoRootDir, workflowFile.filePath)), expected)
-  return matchingJobs.flatMap((job) =>
-    job.runCommands.flatMap((cmd) => getMatchingCommandTokens(cmd, expected.command)),
+  return findMatchingJobs(readFile(path.join(monorepoRootDir, workflowFile.filePath)), expected).flatMap(
+    (job) => job.commands,
   )
 }
 
@@ -172,19 +166,11 @@ function hasWorkflowDispatch(monorepoRootDir: string, workflowFile: WorkflowFile
   return content !== null && workflowHasDispatch(content)
 }
 
-/**
- * The GitHub Action that publishes to npm: `.github/workflows/release-npm.yml` (managed by `release-me init`), or a
- * single custom `.github/workflows/*.{yml,yaml}` workflow that runs `pnpm exec release-me workflow-release-npm`.
- */
-function getNpmReleaseWorkflow(monorepoRootDir: string): NpmReleaseWorkflow | null {
+function getNpmReleaseWorkflow(monorepoRootDir: string): ResolvedWorkflow | null {
   return getResolvedWorkflow(monorepoRootDir, releaseNpmWorkflowFile)
 }
 
-/**
- * The GitHub Action that syncs GitHub Releases: `.github/workflows/release-github.yml` (managed by `release-me init`),
- * or a single custom `.github/workflows/*.{yml,yaml}` workflow that runs `pnpm exec release-me generate-github-releases`.
- */
-function getGitHubReleaseWorkflow(monorepoRootDir: string): NpmReleaseWorkflow | null {
+function getGitHubReleaseWorkflow(monorepoRootDir: string): ResolvedWorkflow | null {
   return getResolvedWorkflow(monorepoRootDir, releaseGitHubWorkflowFile)
 }
 
@@ -392,14 +378,22 @@ type ParsedJob = {
   environment?: string | 'dynamic'
 }
 
-function findMatchingJobs(content: string | null, workflowFile: WorkflowFile): ParsedJob[] {
-  if (content === null) return []
-  return parseWorkflowJobs(content).filter((job) =>
-    job.runCommands.some((cmd) => runCommandMatches(cmd, workflowFile.command)),
-  )
+type MatchedJob = {
+  commands: string[][]
+  environment?: string | 'dynamic'
 }
 
-function getWorkflowEnvironment(matchingJobs: ParsedJob[]): string | 'dynamic' | undefined {
+function findMatchingJobs(content: string | null, workflowFile: WorkflowFile): MatchedJob[] {
+  if (content === null) return []
+  const matched: MatchedJob[] = []
+  for (const job of parseWorkflowJobs(content)) {
+    const commands = job.runCommands.flatMap((cmd) => getMatchingCommandTokens(cmd, workflowFile.command))
+    if (commands.length > 0) matched.push({ commands, environment: job.environment })
+  }
+  return matched
+}
+
+function getWorkflowEnvironment(matchingJobs: MatchedJob[]): string | 'dynamic' | undefined {
   const environments = new Set(matchingJobs.map((job) => job.environment))
   if (environments.size > 1) return 'dynamic'
   return [...environments][0]
@@ -447,17 +441,10 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
           i++
           continue
         }
+        // Preserve top-level `run:` recognition for minimal fixtures without a `jobs:` block
         if (topKey === 'run' && !sawJobsSection) {
-          const rest = topKeyMatch[2]!.trim()
-          const block = readBlockScalar(lines, i, 0, rest)
-          if (block) {
-            topLevelJob.runCommands.push(block.value)
-            i = block.nextIndex
-            continue
-          }
-          const { value, nextIndex } = readSingleOrMultilineScalar(lines, i, 0, rest)
-          topLevelJob.runCommands.push(value)
-          i = nextIndex
+          topLevelJob.runCommands.push(unquoteYamlScalar(topKeyMatch[2]!))
+          i++
           continue
         }
         inJobsSection = false
@@ -520,7 +507,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
         const rest = jobPropMatch[2]!.trim()
         if (prop === 'steps') {
           if (rest.startsWith('[')) {
-            const { value, nextIndex } = readFlowCollection(lines, i, rest, '[', ']')
+            const { value, nextIndex } = readFlowCollection(lines, i, rest, ']')
             for (const runCmd of extractRunsFromFlowSequence(value)) currentJob.runCommands.push(runCmd)
             i = nextIndex
             continue
@@ -565,9 +552,9 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     const afterDash = seqPrefix ? trimmed.slice(seqPrefix[0].length) : trimmed
 
     if (afterDash.startsWith('{')) {
-      const { value, nextIndex } = readFlowMapping(lines, i, afterDash)
-      const flowRun = extractRunFromFlowMapping(value)
-      if (flowRun !== null) currentJob.runCommands.push(flowRun)
+      const { value, nextIndex } = readFlowCollection(lines, i, afterDash, '}')
+      const rawRun = extractRawFieldFromFlowMapping(value, 'run')
+      if (rawRun !== null) currentJob.runCommands.push(unquoteYamlScalar(rawRun))
       i = nextIndex
       continue
     }
@@ -607,48 +594,62 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
   return jobs
 }
 
-function readFlowMapping(lines: string[], startIndex: number, initial: string): { value: string; nextIndex: number } {
-  return readFlowCollection(lines, startIndex, initial, '{', '}')
+function scanYamlFlow(
+  text: string,
+  start: number,
+  shouldStop: (ch: string, index: number, depth: { brace: number; bracket: number }) => boolean,
+): number {
+  const depth = { brace: 0, bracket: 0 }
+  let inSingle = false
+  let inDouble = false
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]!
+    if (inSingle) {
+      if (ch === "'") {
+        if (text[i + 1] === "'") i++
+        else inSingle = false
+      }
+      continue
+    }
+    if (inDouble) {
+      if (ch === '\\') i++
+      else if (ch === '"') inDouble = false
+      continue
+    }
+    if (ch === "'") {
+      inSingle = true
+      continue
+    }
+    if (ch === '"') {
+      inDouble = true
+      continue
+    }
+    if (shouldStop(ch, i, depth)) return i
+    if (ch === '{') depth.brace++
+    else if (ch === '}') depth.brace--
+    else if (ch === '[') depth.bracket++
+    else if (ch === ']') depth.bracket--
+  }
+  return -1
+}
+
+function findFlowClose(text: string, start: number, close: '}' | ']'): number {
+  return scanYamlFlow(text, start, (ch, _, depth) =>
+    close === '}' ? ch === '}' && depth.brace === 1 : ch === ']' && depth.bracket === 1,
+  )
 }
 
 function readFlowCollection(
   lines: string[],
   startIndex: number,
   initial: string,
-  open: '{' | '[',
   close: '}' | ']',
 ): { value: string; nextIndex: number } {
   let collected = initial
   let j = startIndex
   while (j < lines.length) {
-    let depth = 0
-    let inSingle = false
-    let inDouble = false
-    let closed = false
-    for (let k = 0; k < collected.length; k++) {
-      const ch = collected[k]
-      if (inSingle) {
-        if (ch === "'") {
-          if (collected[k + 1] === "'") k++
-          else inSingle = false
-        }
-      } else if (inDouble) {
-        if (ch === '\\') k++
-        else if (ch === '"') inDouble = false
-      } else if (ch === "'") {
-        inSingle = true
-      } else if (ch === '"') {
-        inDouble = true
-      } else if (ch === open) {
-        depth++
-      } else if (ch === close) {
-        if (--depth === 0) {
-          closed = true
-          break
-        }
-      }
-    }
-    if (closed) return { value: collected, nextIndex: j + 1 }
+    const closeIdx = findFlowClose(collected, 0, close)
+    if (closeIdx !== -1) return { value: collected.slice(0, closeIdx + 1), nextIndex: j + 1 }
     j++
     if (j < lines.length) collected += ' ' + stripYamlComment(lines[j]!).trim()
   }
@@ -665,44 +666,21 @@ function extractRunsFromFlowSequence(sequence: string): string[] {
     while (i < body.length && /[\s,]/.test(body[i]!)) i++
     if (i >= body.length) break
     if (body[i] === '{') {
-      const start = i
-      let depth = 0
-      let inSingle = false
-      let inDouble = false
-      while (i < body.length) {
-        const ch = body[i]!
-        if (inSingle) {
-          if (ch === "'") {
-            if (body[i + 1] === "'") i++
-            else inSingle = false
-          }
-        } else if (inDouble) {
-          if (ch === '\\') i++
-          else if (ch === '"') inDouble = false
-        } else if (ch === "'") {
-          inSingle = true
-        } else if (ch === '"') {
-          inDouble = true
-        } else if (ch === '{') {
-          depth++
-        } else if (ch === '}') {
-          if (--depth === 0) {
-            i++
-            break
-          }
-        }
-        i++
-      }
-      const run = extractRunFromFlowMapping(body.slice(start, i))
-      if (run !== null) runs.push(run)
+      const closeIdx = findFlowClose(body, i, '}')
+      const end = closeIdx === -1 ? body.length : closeIdx + 1
+      const rawRun = extractRawFieldFromFlowMapping(body.slice(i, end), 'run')
+      if (rawRun !== null) runs.push(unquoteYamlScalar(rawRun))
+      i = end
       continue
     }
-    i++
+    const nextComma = scanYamlFlow(body, i, (ch, _, depth) => ch === ',' && depth.brace === 0 && depth.bracket === 0)
+    if (nextComma === -1) break
+    i = nextComma + 1
   }
   return runs
 }
 
-function extractRunFromFlowMapping(mapping: string): string | null {
+function extractRawFieldFromFlowMapping(mapping: string, targetKey: string): string | null {
   const inner = mapping.trim()
   if (!inner.startsWith('{') || !inner.endsWith('}')) return null
   const body = inner.slice(1, -1)
@@ -710,65 +688,19 @@ function extractRunFromFlowMapping(mapping: string): string | null {
   while (i < body.length) {
     while (i < body.length && /[\s,]/.test(body[i]!)) i++
     if (i >= body.length) break
-    const keyStart = i
-    let inSingle = false
-    let inDouble = false
-    while (i < body.length) {
-      const ch = body[i]!
-      if (inSingle) {
-        if (ch === "'") {
-          if (body[i + 1] === "'") i++
-          else inSingle = false
-        }
-      } else if (inDouble) {
-        if (ch === '\\') i++
-        else if (ch === '"') inDouble = false
-      } else if (ch === "'") {
-        inSingle = true
-      } else if (ch === '"') {
-        inDouble = true
-      } else if (ch === ':') {
-        break
-      }
-      i++
-    }
-    if (i >= body.length) break
-    const key = unquoteYamlScalar(body.slice(keyStart, i))
-    i++ // skip ':'
-    while (i < body.length && /\s/.test(body[i]!)) i++
-    const valStart = i
-    let braceDepth = 0
-    let bracketDepth = 0
-    inSingle = false
-    inDouble = false
-    while (i < body.length) {
-      const ch = body[i]!
-      if (inSingle) {
-        if (ch === "'") {
-          if (body[i + 1] === "'") i++
-          else inSingle = false
-        }
-      } else if (inDouble) {
-        if (ch === '\\') i++
-        else if (ch === '"') inDouble = false
-      } else if (ch === "'") {
-        inSingle = true
-      } else if (ch === '"') {
-        inDouble = true
-      } else if (ch === '{') {
-        braceDepth++
-      } else if (ch === '}') {
-        braceDepth--
-      } else if (ch === '[') {
-        bracketDepth++
-      } else if (ch === ']') {
-        bracketDepth--
-      } else if (ch === ',' && braceDepth === 0 && bracketDepth === 0) {
-        break
-      }
-      i++
-    }
-    if (key === 'run') return unquoteYamlScalar(body.slice(valStart, i))
+    const colonIdx = scanYamlFlow(body, i, (ch, _, depth) => ch === ':' && depth.brace === 0 && depth.bracket === 0)
+    if (colonIdx === -1) break
+    const key = unquoteYamlScalar(body.slice(i, colonIdx))
+    let valStart = colonIdx + 1
+    while (valStart < body.length && /\s/.test(body[valStart]!)) valStart++
+    const commaIdx = scanYamlFlow(
+      body,
+      valStart,
+      (ch, _, depth) => ch === ',' && depth.brace === 0 && depth.bracket === 0,
+    )
+    const valEnd = commaIdx === -1 ? body.length : commaIdx
+    if (key === targetKey) return body.slice(valStart, valEnd).trim()
+    i = commaIdx === -1 ? body.length : commaIdx + 1
   }
   return null
 }
@@ -873,10 +805,6 @@ function parseEnvironmentValue(raw: string): string | 'dynamic' | undefined {
   if (!value) return undefined
   if (value.includes('${{')) return 'dynamic'
   return unquoteYamlScalar(value)
-}
-
-function runCommandMatches(script: string, command: string): boolean {
-  return getMatchingCommandTokens(script, command).length > 0
 }
 
 function getMatchingCommandTokens(script: string, command: string): string[][] {
