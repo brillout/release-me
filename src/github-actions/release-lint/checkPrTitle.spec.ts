@@ -19,9 +19,9 @@ describe('checkPrTitle()', () => {
     expect(ok).toBe(false)
     expect(message).toBe(
       [
-        'The PR modifies several packages (vike, vike-react): the title "fix: some fix" needs a scope naming the packages whose CHANGELOG.md should list it, e.g.:',
-        `- "fix(vike): some fix" (only vike's CHANGELOG.md)`,
-        '- "fix(vike,vike-react): some fix" (the CHANGELOG.md of each)',
+        'The PR modifies several packages (vike, vike-react), so the title "fix: some fix" needs a scope naming the packages the change is about (their CHANGELOG.md lists it), e.g.:',
+        '- "fix(vike): some fix" if the change is only about vike',
+        '- "fix(vike,vike-react): some fix" if the change is about each of them',
       ].join('\n'),
     )
   })
@@ -29,8 +29,8 @@ describe('checkPrTitle()', () => {
     const changedFiles = ['packages/vike/a.ts', 'packages/vike-react/b.ts', 'packages/vike-react/c.ts']
     const { message } = check('fix: some fix', monorepo, changedFiles)
     expect(message).toContain('several packages (vike-react, vike)')
-    expect(message).toContain(`- "fix(vike-react): some fix" (only vike-react's CHANGELOG.md)`)
-    expect(message).toContain('- "fix(vike-react,vike): some fix" (the CHANGELOG.md of each)')
+    expect(message).toContain('- "fix(vike-react): some fix" if the change is only about vike-react')
+    expect(message).toContain('- "fix(vike-react,vike): some fix" if the change is about each of them')
   })
   it('passes a title without scope that modifies one package', () => {
     const { ok, message } = check('feat: some feature', monorepo, ['packages/vike-react/b.ts', 'README.md'])
@@ -117,8 +117,8 @@ describe('checkPrTitle()', () => {
     const { ok, message } = check('feat!: some feature', monorepo, changedFiles)
     expect(ok).toBe(false)
     expect(message).toContain('several packages (vike, vike-react)')
-    expect(message).toContain(`- "feat(vike)!: some feature" (only vike's CHANGELOG.md)`)
-    expect(message).toContain('- "feat(vike,vike-react)!: some feature" (the CHANGELOG.md of each)')
+    expect(message).toContain('- "feat(vike)!: some feature" if the change is only about vike')
+    expect(message).toContain('- "feat(vike,vike-react)!: some feature" if the change is about each of them')
     const scoped = check('feat(vike,vike-react)!: some feature', monorepo, changedFiles)
     expect(scoped.ok).toBe(true)
     expect(scoped.message).toContain('CHANGELOG.md of vike, vike-react.')
