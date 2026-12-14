@@ -19,7 +19,8 @@ describe('checkPrTitle()', () => {
     expect(ok).toBe(false)
     expect(message).toBe(
       [
-        'The PR modifies several packages (vike, vike-react), so the title "fix: some fix" needs a scope naming the packages the change is about (their CHANGELOG.md lists it), e.g.:',
+        'The PR modifies several packages (vike, vike-react), so the title "fix: some fix" needs a scope naming the packages the change is about (for proper CHANGELOG.md generation).',
+        'For example:',
         '- "fix(vike): some fix" if the change is only about vike',
         '- "fix(vike,vike-react): some fix" if the change is about each of them',
       ].join('\n'),

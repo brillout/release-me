@@ -115,7 +115,8 @@ function checkPrTitle(
       message: [
         `The PR modifies several packages (${formatList(
           packagesModified,
-        )}), so the title ${titleLabel} needs a scope naming the packages the change is about (their CHANGELOG.md lists it), e.g.:`,
+        )}), so the title ${titleLabel} needs a scope naming the packages the change is about (for proper CHANGELOG.md generation).`,
+        'For example:',
         `- ${titleWithScope([mostModified])} if the change is only about ${pc.cyan(mostModified)}`,
         `- ${titleWithScope(packagesModified)} if the change is about each of them`,
       ].join('\n'),
