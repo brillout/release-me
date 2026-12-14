@@ -190,7 +190,7 @@ pnpm exec release-me init --npm
 
 ### Custom workflow & platform binary packages
 
-If your repository needs a custom release workflow (for example, `.github/workflows/release.yml` with a cross-compilation matrix for native binaries), call `pnpm exec release-me workflow-release-npm` from your publish job instead of using `.github/workflows/release-npm.yml`:
+If your repository needs a custom release workflow (for example, `.github/workflows/release.yml` with an existing cross-compilation matrix for native binaries), add the publish and sync jobs below to your workflow instead of using `.github/workflows/release-npm.yml`. The snippet is a fragment for your existing build matrix: supply your own artifact download and staging step, and stage platform packages outside the wrapper package's `files` allowlist (or outside the package directory):
 
 ```yaml
 on:
@@ -207,8 +207,8 @@ on:
 jobs:
   build:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-    # Build matrix jobs also check out `ref: ${{ inputs.commit_release__commit_ref }}`
-    # ...
+    # Your existing build matrix: check out `ref: ${{ inputs.commit_release__commit_ref }}`
+    # and upload each platform binary as a workflow artifact.
 
   publish:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
@@ -226,8 +226,12 @@ jobs:
           node-version: lts/*
       - uses: pnpm/action-setup@v6
       - run: pnpm install --ignore-scripts
-      - run: node scripts/prepare-npm.mjs --out npm-dist
-      - run: pnpm exec release-me workflow-release-npm --extra-packages npm-dist/my-pkg-*
+      # Download build artifacts and stage each platform package outside the wrapper's `files` (or package dir):
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - run: node scripts/stage-platform-packages.mjs --in artifacts --out ../npm-dist
+      - run: pnpm exec release-me workflow-release-npm --extra-packages ../npm-dist/my-pkg-*
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && !inputs.commit_release__commit_ref && github.ref_name || '' }}
           COMMIT_RELEASE__PACKAGE_NAME: ${{ inputs.commit_release__package_name }}
@@ -237,6 +241,7 @@ jobs:
     concurrency:
       group: sync-github-releases
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -257,7 +262,7 @@ jobs:
 
 - `@brillout/release-me` automatically discovers a single custom `.github/workflows/*.{yml,yaml}` file that runs `pnpm exec release-me workflow-release-npm` and/or `pnpm exec release-me generate-github-releases`, and `init` leaves it untouched.
 - `--extra-packages <dirs...>` publishes staged companion packages (such as platform binary packages) before the main package(s), keeping exact-version platform `optionalDependencies` in sync on stable releases when every `workflow-release-npm` step in your custom workflow uses `--extra-packages`, validating their versions before publishing, and bumping matching extras and pins on commit releases.
-- `$ pnpm exec release-me npm-connection` (and `init`) automatically connects exact-version platform `optionalDependencies` packages (e.g. `my-pkg-linux-x64`, `@scope/my-pkg-darwin-arm64`) to your custom `--extra-packages` workflow (respecting its concrete job `environment:`, if any) alongside the main package.
+- `$ pnpm exec release-me npm-connection` (and `init`) offer to connect exact-version platform `optionalDependencies` packages already on npm when their version matches the wrapper's version and your custom workflow uses `--extra-packages` (respecting its concrete job `environment:`, if any).
 
 <br/>
 
