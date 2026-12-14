@@ -12,7 +12,7 @@ export { triggerCommitRelease }
 import execa from 'execa'
 import pc from '@brillout/picocolors'
 import { assertUsage, highlightCommand, logDetail, logTitle } from '../../utils.ts'
-import { releaseNpmWorkflowFile } from '../workflowFiles.ts'
+import { releaseNpmWorkflowFile, type WorkflowFileRef } from '../workflowFiles.ts'
 import { isMissingOnNpm } from './npmRegistry.ts'
 import { getGitHubRepo, noGitHubRepoMessage, parseGitHubRepo } from '../utils/githubRepo.ts'
 import { getCurrentBranch } from '../utils/git.ts'
@@ -20,29 +20,38 @@ import { getRunWorkflowCta, getWorkflowLink } from '../utils/workflowLink.ts'
 import type { PackageJson } from '../../releaseMe.ts'
 
 // After gitPush() pushed the release tag, which triggers the GitHub Action that publishes to npm
-async function logStableRelease(gitTag: string, packageName: string, versionNew: string) {
+async function logStableRelease(
+  gitTag: string,
+  packageName: string,
+  versionNew: string,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
+) {
   logTitle('Release')
   const repo = await getGitHubRepo()
-  const runUrl = repo ? await findTagWorkflowRun(repo, gitTag) : null
+  const runUrl = repo ? await findTagWorkflowRun(repo, gitTag, workflowFile) : null
   console.log(`${pc.green('✓')} Releasing ${pc.bold(`${packageName}@${versionNew}`)}`)
-  logProgress(packageName, runUrl ? pc.underline(runUrl) : getWorkflowLink(releaseNpmWorkflowFile, repo))
+  logProgress(packageName, runUrl ? pc.underline(runUrl) : getWorkflowLink(workflowFile, repo))
 }
 
 // GitHub creates the workflow run a few seconds after the tag is pushed
 const FIND_RUN_ATTEMPTS = 10
 const FIND_RUN_DELAY = 2_000
 /**
- * The run of release-npm.yml that pushing the tag `gitTag` triggered.
+ * The run of `workflowFile` that pushing the tag `gitTag` triggered.
  * @returns Its URL, or `null` if it can't find it (e.g. `$ gh` isn't installed, or GitHub didn't create the run in time)
  */
-async function findTagWorkflowRun(repo: string, gitTag: string): Promise<string | null> {
+async function findTagWorkflowRun(
+  repo: string,
+  gitTag: string,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
+): Promise<string | null> {
   const ghArgs = [
     'run',
     'list',
     '--repo',
     repo,
     '--workflow',
-    releaseNpmWorkflowFile.fileName,
+    workflowFile.fileName,
     '--event',
     'push',
     // The run of a tag push has the tag as its branch
@@ -75,11 +84,17 @@ function logProgress(packageName: string, runLink: string) {
 }
 
 /** @param cwd A directory of the Git repository */
-async function triggerCommitRelease(packageName: string, versionNew: string, commitHash: string, cwd: string) {
+async function triggerCommitRelease(
+  packageName: string,
+  versionNew: string,
+  commitHash: string,
+  cwd: string,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
+) {
   logTitle('Commit release')
   const repo = await getGitHubRepo()
   assertUsage(repo, `${noGitHubRepoMessage}.`)
-  const workflowLink = getWorkflowLink(releaseNpmWorkflowFile, repo)
+  const workflowLink = getWorkflowLink(workflowFile, repo)
   const packageSpec = `${packageName}@${versionNew}` as const
   const runWorkflow = getRunWorkflowCta(
     workflowLink,
@@ -87,15 +102,13 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
   )
   const ghUnavailable = await checkCommitOnGitHub(repo, commitHash, runWorkflow)
   if (ghUnavailable) {
-    console.log(
-      `${ghUnavailable}, so release-me can't trigger the GitHub Action ${pc.bold(releaseNpmWorkflowFile.fileName)}.`,
-    )
+    console.log(`${ghUnavailable}, so release-me can't trigger the GitHub Action ${pc.bold(workflowFile.fileName)}.`)
     console.log(
       `To commit-release ${pc.cyan(packageSpec)}, push its commit (if it isn't on GitHub yet), then ${runWorkflow}.`,
     )
     return
   }
-  const runUrl = await runCommitReleaseWorkflow(repo, commitHash, packageName, runWorkflow)
+  const runUrl = await runCommitReleaseWorkflow(repo, commitHash, packageName, runWorkflow, workflowFile)
   const branch = await getCurrentBranch(cwd)
   const commitHashShort = commitHash.slice(0, 7)
   // Detached HEAD: no branch
@@ -107,7 +120,7 @@ async function triggerCommitRelease(packageName: string, versionNew: string, com
 }
 
 /**
- * Runs the GitHub Action release-npm.yml (its **Run workflow** button) for the commit `commitHash`.
+ * Runs the GitHub Action `workflowFile` (its **Run workflow** button) for the commit `commitHash`.
  * @returns The URL of the workflow run it created, or `null` if GitHub didn't say (e.g. GitHub Enterprise Server, or an
  * old `gh`)
  */
@@ -116,11 +129,12 @@ async function runCommitReleaseWorkflow(
   commitHash: string,
   packageName: string,
   runWorkflow: string,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
 ): Promise<string | null> {
   const ghArgs = [
     'workflow',
     'run',
-    releaseNpmWorkflowFile.fileName,
+    workflowFile.fileName,
     '--repo',
     repo,
     '-f',

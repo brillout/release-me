@@ -8,6 +8,7 @@ export { npmConnection }
 // With --manual: only 1., then the manual steps (the user sets up the connections on npmjs.com).
 
 import pc from '@brillout/picocolors'
+import { getCompanionPlatformPackages } from './release-npm/companionPackages.ts'
 import { getCommitReleaseStep, getConnectStep, logConnected, type ConnectStep } from './release-npm/connectionSteps.ts'
 import { describeWorkflow, getPublishingStatus, type PublishingStatus } from './release-npm/npmRegistry.ts'
 import {
@@ -24,7 +25,12 @@ import { initCommand } from './commands.ts'
 import { assertPnpm, getPackageJsonSteps, type PackageJsonStep } from './packageJsonSteps.ts'
 import { logManualSteps, runSteps, type Step, type StepOutcome } from './steps.ts'
 import { getGitHubRepo, noGitHubRepoMessage } from './utils/githubRepo.ts'
-import { isWorkflowFileUpToDate, releaseNpmWorkflowFile } from './workflowFiles.ts'
+import {
+  getNpmReleaseWorkflow,
+  isWorkflowFileUpToDate,
+  releaseNpmWorkflowFile,
+  type WorkflowFileRef,
+} from './workflowFiles.ts'
 import { assertInstalledAtRoot, getFilesInsideDir, getMonorepoRootDir, getReleaseMePackages } from '../releaseMe.ts'
 import { askConfirmation, isTerminal } from '../utils/ask.ts'
 import { assertUsage, highlightCommand, logDetail, logTitle } from '../utils.ts'
@@ -35,10 +41,12 @@ async function npmConnection({ manual }: { manual: boolean }) {
   assertPnpm(monorepoRootDir)
   const packages = getReleaseMePackages(await getFilesInsideDir(monorepoRootDir))
   const packageNames = packages.map(({ packageName }) => packageName)
+  const allNpmPackageNames = [...packageNames, ...getCompanionPlatformPackages(packages)]
   const repo = await getGitHubRepo(monorepoRootDir)
   assertUsage(repo, `${noGitHubRepoMessage}.`)
+  const npmWorkflow = getNpmReleaseWorkflow(monorepoRootDir)
   assertUsage(
-    isWorkflowFileUpToDate(monorepoRootDir, releaseNpmWorkflowFile),
+    npmWorkflow && (!npmWorkflow.isManaged || isWorkflowFileUpToDate(monorepoRootDir, releaseNpmWorkflowFile)),
     `${pc.bold(releaseNpmWorkflowFile.filePath)} is missing or outdated: run ${pc.bold(initCommand)} first.`,
   )
 
@@ -46,14 +54,19 @@ async function npmConnection({ manual }: { manual: boolean }) {
   logTitle('npm trusted publisher', true)
   const statuses = new Map<string, PublishingStatus>()
   await Promise.all(
-    packageNames.map(async (packageName) => statuses.set(packageName, await getPublishingStatus(packageName, repo))),
+    allNpmPackageNames.map(async (packageName) =>
+      statuses.set(packageName, await getPublishingStatus(packageName, repo, npmWorkflow)),
+    ),
   )
-  for (const packageName of packageNames) logPublishingStatus(packageName, statuses.get(packageName)!)
-  const packageNamesOnNpm = packageNames.filter((p) => ['in-use', 'not-in-use'].includes(statuses.get(p)!.status))
+  for (const packageName of allNpmPackageNames)
+    logPublishingStatus(packageName, statuses.get(packageName)!, npmWorkflow)
+  const packageNamesOnNpm = allNpmPackageNames.filter((p) => ['in-use', 'not-in-use'].includes(statuses.get(p)!.status))
 
   // 2. The connections npm has (they require npm's login and 2FA, which the manual steps don't)
   const npmUnavailableReason = packageNamesOnNpm.length > 0 && !manual ? await getNpmUnavailableReason() : null
-  const trustedPublishers = manual ? null : await readTrustedPublishers(packageNamesOnNpm, repo, npmUnavailableReason)
+  const trustedPublishers = manual
+    ? null
+    : await readTrustedPublishers(packageNamesOnNpm, repo, npmUnavailableReason, npmWorkflow)
 
   // 3. The steps that fix them
   const { connectSteps, deleteSteps, packagesToKeep } = getFixSteps(
@@ -62,6 +75,7 @@ async function npmConnection({ manual }: { manual: boolean }) {
     trustedPublishers,
     repo,
     npmUnavailableReason,
+    npmWorkflow,
   )
   // The package.json changes that the GitHub Action requires: `$ pnpm exec release-me init` makes them
   const packageJsonSteps = await getPackageJsonSteps(monorepoRootDir, packages, repo, true)
@@ -72,6 +86,7 @@ async function npmConnection({ manual }: { manual: boolean }) {
     packagesToKeep,
     packageJsonSteps,
     pushStep: null,
+    workflowFile: npmWorkflow,
   })
   const steps: Step[] = [...connectSteps, ...deleteSteps, ...(commitReleaseStep ? [commitReleaseStep] : [])]
   if (steps.length === 0) {
@@ -82,8 +97,14 @@ async function npmConnection({ manual }: { manual: boolean }) {
   // The manual steps are the ones of the steps that aren't run
   if (!manual) logTitle('Set up')
   const outcomes = manual ? new Map(steps.map((step) => [step, 'unchecked'] as const)) : await runSteps(steps)
-  logConnected(connectSteps, outcomes, packageNames)
-  logNpmConnectionManualSteps(steps, outcomes, { connectSteps, commitReleaseStep, packageJsonSteps, repo })
+  logConnected(connectSteps, outcomes, allNpmPackageNames)
+  logNpmConnectionManualSteps(steps, outcomes, {
+    connectSteps,
+    commitReleaseStep,
+    packageJsonSteps,
+    repo,
+    workflowFile: npmWorkflow,
+  })
 }
 
 /**
@@ -99,12 +120,19 @@ function logNpmConnectionManualSteps(
     commitReleaseStep,
     packageJsonSteps,
     repo,
-  }: { connectSteps: ConnectStep[]; commitReleaseStep: Step | null; packageJsonSteps: PackageJsonStep[]; repo: string },
+    workflowFile,
+  }: {
+    connectSteps: ConnectStep[]
+    commitReleaseStep: Step | null
+    packageJsonSteps: PackageJsonStep[]
+    repo: string
+    workflowFile: WorkflowFileRef
+  },
 ) {
   const notConnected = connectSteps
     .filter((step) => outcomes.get(step) !== 'done')
     .map(({ packageName }) => packageName)
-  const manual = notConnected.length > 0 ? [getTrustedPublisherManual(notConnected, repo)] : []
+  const manual = notConnected.length > 0 ? [getTrustedPublisherManual(notConnected, repo, workflowFile)] : []
   const requiredSteps = commitReleaseStep ? packageJsonSteps.filter((step) => step.requiredByGitHubAction) : []
   if (requiredSteps.length > 0) {
     const requirements = requiredSteps.map((step) => step.requiredByGitHubAction).join(', ')
@@ -115,7 +143,7 @@ function logNpmConnectionManualSteps(
 
 /**
  * The steps that fix the connections of the packages `packageNames`: connect the ones without the connection of
- * release-npm.yml, and delete the old connections. If the connections npm has weren't read (`trustedPublishers` is
+ * `workflowFile`, and delete the old connections. If the connections npm has weren't read (`trustedPublishers` is
  * `null`): according to npm's registry.
  */
 function getFixSteps(
@@ -124,6 +152,7 @@ function getFixSteps(
   trustedPublishers: Map<string, TrustedPublisher[] | null> | null,
   repo: string,
   npmUnavailableReason: string | null,
+  workflowFile: WorkflowFileRef,
 ) {
   const connectSteps: ConnectStep[] = []
   const deleteSteps: Step[] = []
@@ -141,13 +170,21 @@ function getFixSteps(
     const status = statuses.get(packageName)!
     const list = trustedPublishers?.get(packageName)
     if (!list) {
-      if (status.status === 'not-in-use') connectSteps.push(getConnectStep(packageName, repo, npmUnavailableReason))
+      if (status.status === 'not-in-use') {
+        connectSteps.push(getConnectStep(packageName, repo, npmUnavailableReason, undefined, workflowFile))
+      }
       continue
     }
-    const old = list.filter((t) => !isExpectedTrustedPublisher(t, repo) && t.id)
+    const old = list.filter((t) => !isExpectedTrustedPublisher(t, repo, workflowFile) && t.id)
     let connectStep: ConnectStep | null = null
-    if (!list.some((t) => isExpectedTrustedPublisher(t, repo))) {
-      connectStep = getConnectStep(packageName, repo, null, getReplaceOld(packageName, old, repo, revoke))
+    if (!list.some((t) => isExpectedTrustedPublisher(t, repo, workflowFile))) {
+      connectStep = getConnectStep(
+        packageName,
+        repo,
+        null,
+        getReplaceOld(packageName, old, repo, revoke, workflowFile),
+        workflowFile,
+      )
       connectSteps.push(connectStep)
     } else if (status.status !== 'in-use') {
       packagesToKeep.push(packageName)
@@ -177,6 +214,7 @@ function getReplaceOld(
   old: TrustedPublisher[],
   repo: string,
   revoke: (packageName: string, id: string) => Promise<boolean>,
+  workflowFile: WorkflowFileRef,
 ) {
   return async () => {
     if (old.length === 0) return false
@@ -192,11 +230,11 @@ function getReplaceOld(
     )
     if (!isConfirmed) return false
     for (const t of old) if (!(await revoke(packageName, t.id!))) return false
-    return createTrustedPublisher(packageName, repo)
+    return createTrustedPublisher(packageName, repo, workflowFile)
   }
 }
 
-function logPublishingStatus(packageName: string, status: PublishingStatus) {
+function logPublishingStatus(packageName: string, status: PublishingStatus, workflowFile: WorkflowFileRef) {
   const pkg = pc.cyan(packageName)
   const accessLink = pc.dim(getAccessLink(packageName))
   if (status.status === 'in-use') {
@@ -212,7 +250,7 @@ function logPublishingStatus(packageName: string, status: PublishingStatus) {
         : 'someone else'
     console.log(
       `${pc.red('❌')} ${pkg}: ${pc.bold(status.version)} was published by ${by}, not by the connection of ${pc.bold(
-        releaseNpmWorkflowFile.fileName,
+        workflowFile.fileName,
       )} ${accessLink}`,
     )
   } else if (status.status === 'not-on-npm') {
@@ -231,6 +269,7 @@ async function readTrustedPublishers(
   packageNames: string[],
   repo: string,
   npmUnavailableReason: string | null,
+  workflowFile: WorkflowFileRef,
 ): Promise<Map<string, TrustedPublisher[] | null> | null> {
   if (packageNames.length === 0) return null
   if (npmUnavailableReason) {
@@ -260,11 +299,11 @@ async function readTrustedPublishers(
       continue
     }
     for (const t of list) {
-      const isExpected = isExpectedTrustedPublisher(t, repo)
+      const isExpected = isExpectedTrustedPublisher(t, repo, workflowFile)
       console.log(
         `${isExpected ? pc.green('✅') : pc.red('❌')} ${pc.cyan(packageName)}: connection ${pc.bold(
           describeTrustedPublisher(t),
-        )}${isExpected ? '' : ` ${pc.dim(`(not ${repo} ${releaseNpmWorkflowFile.fileName})`)}`}`,
+        )}${isExpected ? '' : ` ${pc.dim(`(not ${repo} ${workflowFile.fileName})`)}`}`,
       )
     }
   }

@@ -10,6 +10,7 @@ import * as fs from 'fs'
 import pc from '@brillout/picocolors'
 import { generateGithubReleases } from './release-github/cli/generate-github-releases.ts'
 import { getGitHubToken } from './release-github/utils/github-env.ts'
+import { getCompanionPlatformPackages } from './release-npm/companionPackages.ts'
 import {
   getCommitReleaseStep,
   getConnectStep,
@@ -33,21 +34,18 @@ import { logManualSteps, runSteps, type Step, type StepOutcome } from './steps.t
 import { getGitHubRepo, noGitHubRepoMessage } from './utils/githubRepo.ts'
 import { getCurrentBranch, getDefaultBranch, gitFetch, gitPush, isAheadOfOrigin, isBehindOrigin } from './utils/git.ts'
 import {
+  getNpmReleaseWorkflow,
   getWorkflowFilesToInit,
   releaseGitHubWorkflowFile,
   releaseNpmWorkflowFile,
   writeWorkflowFiles,
+  type NpmReleaseWorkflow,
   type WorkflowFile,
   type WorkflowFileOptions,
+  type WorkflowFileRef,
   type WriteResult,
 } from './workflowFiles.ts'
-import {
-  assertInstalledAtRoot,
-  getFilesInsideDir,
-  getMonorepoRootDir,
-  getReleaseMePackages,
-  type ReleaseMePackage,
-} from '../releaseMe.ts'
+import { assertInstalledAtRoot, getFilesInsideDir, getMonorepoRootDir, getReleaseMePackages } from '../releaseMe.ts'
 import { isTerminal } from '../utils/ask.ts'
 import { formatHint, highlightCommand, logCommand, logDetail, logTitle, run } from '../utils.ts'
 
@@ -61,12 +59,19 @@ async function init(options: WorkflowFileOptions) {
     getReleaseMePackages(filesMonorepo, { allowPrivate: true }),
   )
   const packageNames = packages.map(({ packageName }) => packageName)
+  const allNpmPackageNames = [...packageNames, ...getCompanionPlatformPackages(packages)]
   const repo = await getGitHubRepo(monorepoRootDir)
 
   const { workflowFilesToInit, skipped } = getWorkflowFilesToInit(monorepoRootDir, options, packages.length > 1)
   const results = writeWorkflowFiles(monorepoRootDir, workflowFilesToInit)
-  logWorkflowFiles(results, skipped)
   const releaseNpmResult = results.find(({ workflowFile }) => workflowFile === releaseNpmWorkflowFile)
+  const hasExplicitOptions = !!(options.npm || options.github || options.lint)
+  const npmWorkflow: NpmReleaseWorkflow | null = releaseNpmResult
+    ? { fileName: releaseNpmWorkflowFile.fileName, filePath: releaseNpmWorkflowFile.filePath, isManaged: true }
+    : !hasExplicitOptions
+      ? getNpmReleaseWorkflow(monorepoRootDir)
+      : null
+  logWorkflowFiles(results, skipped, npmWorkflow)
   const releaseGitHubResult = results.find(({ workflowFile }) => workflowFile === releaseGitHubWorkflowFile)
   const changes = results.filter(({ status }) => status !== 'up-to-date')
 
@@ -74,21 +79,22 @@ async function init(options: WorkflowFileOptions) {
   const packageJsonSteps = [
     ...privatePackageSteps,
     ...(await getInstallSteps(monorepoRootDir, filesMonorepo)),
-    ...(await getPackageJsonSteps(monorepoRootDir, packages, repo, !!releaseNpmResult)),
+    ...(await getPackageJsonSteps(monorepoRootDir, packages, repo, !!npmWorkflow)),
   ]
   const commitStep = getCommitStep(monorepoRootDir, changes, packageJsonSteps)
-  const npm = releaseNpmResult ? await getNpmSteps(packages, repo) : null
+  const npm = npmWorkflow ? await getNpmSteps(allNpmPackageNames, repo, npmWorkflow) : null
   const connectSteps = npm?.connectSteps ?? []
   const willCommit = changes.length > 0 || packageJsonSteps.some((step) => !step.notPossibleReason)
   const pushStep = await getPushStep(monorepoRootDir, repo, willCommit)
   const commitReleaseStep =
-    npm && repo
+    npm && repo && npmWorkflow
       ? await getCommitReleaseStep(monorepoRootDir, {
           repo,
           allPackageNames: packageNames,
           connectSteps,
           packageJsonSteps,
           pushStep,
+          workflowFile: npmWorkflow,
         })
       : null
   // The first sync of GitHub Releases (afterwards, the GitHub Action syncs them upon each CHANGELOG.md change)
@@ -99,12 +105,15 @@ async function init(options: WorkflowFileOptions) {
 
   if (steps.some((step) => !step.alwaysRun)) logTitle('Set up')
   const outcomes = await runSteps(steps)
-  logConnected(connectSteps, outcomes, packageNames)
+  logConnected(connectSteps, outcomes, allNpmPackageNames)
   logInitManualSteps(steps, outcomes, npm, commitStep)
 }
 
-function logWorkflowFiles(results: WriteResult[], skipped: WorkflowFile[]) {
+function logWorkflowFiles(results: WriteResult[], skipped: WorkflowFile[], npmWorkflow: NpmReleaseWorkflow | null) {
   logTitle('GitHub Action', true)
+  if (npmWorkflow && !npmWorkflow.isManaged) {
+    console.log(`Using custom ${pc.bold(npmWorkflow.filePath)}`)
+  }
   for (const workflowFile of skipped) {
     console.log(
       `Skipped ${pc.bold(workflowFile.filePath)}: it's only for monorepos — the repository has a single package`,
@@ -236,9 +245,8 @@ async function getGitHubReleaseSyncStep(): Promise<Step> {
 
 type NpmSteps = Awaited<ReturnType<typeof getNpmSteps>>
 /** The steps that set up the trusted publishers of npm (the ones already set up are left untouched) */
-async function getNpmSteps(packages: ReleaseMePackage[], repo: string | null) {
+async function getNpmSteps(packageNames: string[], repo: string | null, workflowFile: WorkflowFileRef) {
   logTitle('npm trusted publisher')
-  const packageNames = packages.map(({ packageName }) => packageName)
   // release-me can't connect them: all trusted publishers are set up on npmjs.com
   const isManualOnly = !repo
   const connectSteps: ConnectStep[] = []
@@ -249,7 +257,10 @@ async function getNpmSteps(packages: ReleaseMePackage[], repo: string | null) {
     console.log(noGitHubRepoMessage)
   } else {
     const statuses = await Promise.all(
-      packageNames.map(async (packageName) => ({ packageName, ...(await getPublishingStatus(packageName, repo)) })),
+      packageNames.map(async (packageName) => ({
+        packageName,
+        ...(await getPublishingStatus(packageName, repo, workflowFile)),
+      })),
     )
     const withStatus = (status: PublishingStatus['status']) =>
       statuses.filter((s) => s.status === status).map(({ packageName }) => packageName)
@@ -277,7 +288,9 @@ async function getNpmSteps(packages: ReleaseMePackage[], repo: string | null) {
       unknown: "npm's registry didn't reply",
     }
     for (const { packageName, status } of statuses) {
-      if (status !== 'in-use') connectSteps.push(getConnectStep(packageName, repo, notPossibleReasons[status]))
+      if (status !== 'in-use') {
+        connectSteps.push(getConnectStep(packageName, repo, notPossibleReasons[status], undefined, workflowFile))
+      }
     }
   }
 
@@ -296,7 +309,7 @@ async function getNpmSteps(packages: ReleaseMePackage[], repo: string | null) {
           '$ pnpm publish',
         )}), then run ${pc.bold(initCommand)} again`,
       ])
-      if (notConnected.length > 0) manual.push(getTrustedPublisherManual(notConnected, repo))
+      if (notConnected.length > 0) manual.push(getTrustedPublisherManual(notConnected, repo, workflowFile))
       return manual
     },
     getHints(outcomes: Map<Step, StepOutcome>): string[] {

@@ -53,6 +53,11 @@ describe('isExpectedTrustedPublisher()', () => {
       expect(isExpectedTrustedPublisher(other, 'vikejs/vike')).toBe(false)
     }
   })
+  it('matches a custom workflow filename when provided', () => {
+    const customWorkflow = { fileName: 'release.yml', filePath: '.github/workflows/release.yml' }
+    expect(isExpectedTrustedPublisher({ ...expected, file: 'release.yml' }, 'vikejs/vike', customWorkflow)).toBe(true)
+    expect(isExpectedTrustedPublisher(expected, 'vikejs/vike', customWorkflow)).toBe(false)
+  })
 })
 
 describe('getOtpRequest()', () => {

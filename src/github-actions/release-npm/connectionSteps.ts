@@ -17,7 +17,7 @@ import type { Step, StepOutcome } from '../steps.ts'
 import { getGhUnavailableReason, runWorkflow } from '../utils/gh.ts'
 import { getDefaultBranch, getFileOnOrigin } from '../utils/git.ts'
 import { getRunWorkflowCta, getWorkflowLink } from '../utils/workflowLink.ts'
-import { releaseNpmWorkflowFile } from '../workflowFiles.ts'
+import { releaseNpmWorkflowFile, type WorkflowFileRef } from '../workflowFiles.ts'
 import { highlightCommand } from '../../utils.ts'
 
 type ConnectStep = Step & { packageName: string }
@@ -28,12 +28,14 @@ function getConnectStep(
   notPossibleReason: string | null,
   /** Upon failure, e.g. revoke the old trusted publisher (if npm allows only one) and retry */
   onFailure?: () => Promise<boolean>,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
 ): ConnectStep {
   return {
     packageName,
     label: `Connect ${pc.cyan(packageName)} to GitHub ${pc.dim('($ npm trust github, npm asks for 2FA)')}`,
     notPossibleReason,
-    run: async () => (await createTrustedPublisher(packageName, repo)) || (!!onFailure && (await onFailure())),
+    run: async () =>
+      (await createTrustedPublisher(packageName, repo, workflowFile)) || (!!onFailure && (await onFailure())),
     // See getTrustedPublisherManual()
     manual: null,
   }
@@ -47,20 +49,22 @@ type CommitReleaseOptions = {
   packagesToKeep?: string[]
   /** The package.json changes, among them the ones that the GitHub Action requires (it runs with the default branch on GitHub, so they must be pushed) */
   packageJsonSteps: PackageJsonStep[]
-  /** The step that pushes the commit (release-npm.yml and the package.json changes) */
+  /** The step that pushes the commit (the workflow file and the package.json changes) */
   pushStep: Step | null
+  workflowFile?: WorkflowFileRef
 }
 /**
  * Commit-releases the packages that have a new trusted publisher: npm deletes a trusted publisher that doesn't publish
  * within 2 days. `null` if no package can get a new trusted publisher.
  */
 async function getCommitReleaseStep(monorepoRootDir: string, options: CommitReleaseOptions): Promise<Step | null> {
-  const { connectSteps, packagesToKeep = [] } = options
+  const { connectSteps, packagesToKeep = [], workflowFile = releaseNpmWorkflowFile } = options
   if (connectSteps.every((step) => step.notPossibleReason) && packagesToKeep.length === 0) return null
   return createCommitReleaseStep({
     ...options,
+    workflowFile,
     ghUnavailableReason: await getGhUnavailableReason(),
-    isWorkflowOnGitHub: await isReleaseNpmOnGitHub(monorepoRootDir),
+    isWorkflowOnGitHub: await isReleaseNpmOnGitHub(monorepoRootDir, workflowFile),
   })
 }
 function createCommitReleaseStep({
@@ -72,17 +76,18 @@ function createCommitReleaseStep({
   isWorkflowOnGitHub,
   packageJsonSteps,
   pushStep,
+  workflowFile = releaseNpmWorkflowFile,
 }: CommitReleaseOptions & { ghUnavailableReason: string | null; isWorkflowOnGitHub: boolean }): Step {
   const requiredSteps = packageJsonSteps.filter((step) => step.requiredByGitHubAction)
-  const workflowLink = getWorkflowLink(releaseNpmWorkflowFile, repo)
-  const workflow = pc.bold(releaseNpmWorkflowFile.fileName)
+  const workflowLink = getWorkflowLink(workflowFile, repo)
+  const workflow = pc.bold(workflowFile.fileName)
   // The packages to commit-release: the ones connected (or to connect), and the ones to keep
   const getPackageNames = (isConnected: (step: Step) => boolean) => [
     ...new Set([...connectSteps.filter(isConnected).map(({ packageName }) => packageName), ...packagesToKeep]),
   ]
   return {
     label: `Commit-release, so that npm keeps the new connection ${pc.dim(
-      `($ gh workflow run ${releaseNpmWorkflowFile.fileName})`,
+      `($ gh workflow run ${workflowFile.fileName})`,
     )}`,
     notPossibleReason: ghUnavailableReason,
     getNotPossibleReason: (isChecked) => {
@@ -98,10 +103,11 @@ function createCommitReleaseStep({
     },
     run: async (isDone) => {
       const packageNames = getPackageNames(isDone)
-      // All packages: one commit release (the workflow input `commit_release__package_name` is empty)
-      const isAll = allPackageNames.every((p) => packageNames.includes(p))
+      // All packages (or companion packages outside `allPackageNames`): one commit release with an empty package input
+      const isAll =
+        allPackageNames.every((p) => packageNames.includes(p)) || packageNames.some((p) => !allPackageNames.includes(p))
       for (const packageName of isAll ? [''] : packageNames) {
-        if (!(await runWorkflow(repo, releaseNpmWorkflowFile.fileName, { commit_release__package_name: packageName })))
+        if (!(await runWorkflow(repo, workflowFile.fileName, { commit_release__package_name: packageName })))
           return false
       }
       const packages = packageNames.map((p) => pc.cyan(p)).join(', ')
@@ -140,11 +146,14 @@ function getPackagesLabel(packageNames: string[], allPackageNames: string[]): st
   return packageNames.length < allPackageNames.length ? `: ${packageNames.map((p) => pc.bold(p)).join(', ')}` : ''
 }
 
-/** Whether the default branch of `origin` has the current release-npm.yml (as of the last `$ git fetch`) */
-async function isReleaseNpmOnGitHub(monorepoRootDir: string): Promise<boolean> {
+/** Whether the default branch of `origin` has the current `workflowFile` (as of the last `$ git fetch`) */
+async function isReleaseNpmOnGitHub(
+  monorepoRootDir: string,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
+): Promise<boolean> {
   const defaultBranch = await getDefaultBranch(monorepoRootDir)
   if (!defaultBranch) return false
-  const { filePath } = releaseNpmWorkflowFile
+  const { filePath } = workflowFile
   const content = await getFileOnOrigin(monorepoRootDir, defaultBranch, filePath)
   const contentLocal = fs.readFileSync(path.join(monorepoRootDir, filePath), 'utf8').replace(/\r\n/g, '\n')
   return content === contentLocal

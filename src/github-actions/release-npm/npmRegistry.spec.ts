@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getProvenanceWorkflow } from './npmRegistry.ts'
+import { getProvenanceWorkflow, isReleaseNpmWorkflow } from './npmRegistry.ts'
 
 describe('getProvenanceWorkflow()', () => {
   const getAttestations = (statement: unknown) => ({
@@ -25,5 +25,23 @@ describe('getProvenanceWorkflow()', () => {
     expect(getProvenanceWorkflow(getAttestations({ predicate: {} }))).toBe(null)
     expect(getProvenanceWorkflow({ attestations: [] })).toBe(null)
     expect(getProvenanceWorkflow(null)).toBe(null)
+  })
+})
+
+describe('isReleaseNpmWorkflow()', () => {
+  it('matches default release-npm.yml and custom workflow files', () => {
+    const customWorkflow = { fileName: 'release.yml', filePath: '.github/workflows/release.yml' }
+    const defaultProvenance = {
+      repository: 'https://github.com/brillout/release-me',
+      path: '.github/workflows/release-npm.yml',
+    }
+    const customProvenance = {
+      repository: 'https://github.com/Brillout/Release-Me',
+      path: '.github/workflows/release.yml',
+    }
+    expect(isReleaseNpmWorkflow(defaultProvenance, 'brillout/release-me')).toBe(true)
+    expect(isReleaseNpmWorkflow(customProvenance, 'brillout/release-me')).toBe(false)
+    expect(isReleaseNpmWorkflow(customProvenance, 'brillout/release-me', customWorkflow)).toBe(true)
+    expect(isReleaseNpmWorkflow(defaultProvenance, 'brillout/release-me', customWorkflow)).toBe(false)
   })
 })

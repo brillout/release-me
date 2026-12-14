@@ -1,4 +1,5 @@
 export { workflowReleaseNpm }
+export { pack }
 
 // `$ pnpm exec release-me workflow-release-npm`, run by the GitHub Action (see ../../workflowFiles.ts), builds the released packages and publishes them to npm.
 
@@ -11,10 +12,21 @@ import pc from '@brillout/picocolors'
 import { formatHint, highlightCommand, logTitle, run } from '../../../utils.ts'
 import { npmConnectionCommand } from '../../commands.ts'
 import { fail } from '../../utils/fail.ts'
-import { isWorkflowFileUpToDate, releaseNpmWorkflowFile } from '../../workflowFiles.ts'
+import {
+  getNpmReleaseWorkflow,
+  isWorkflowFileUpToDate,
+  releaseNpmWorkflowFile,
+  type WorkflowFileRef,
+} from '../../workflowFiles.ts'
 import { getNotOnNpmReason } from '../githubAction.ts'
 import { isMissingOnNpm } from '../npmRegistry.ts'
 import { getPackagesToBuild, type WorkspacePackage } from '../buildOrder.ts'
+import {
+  resolveExtraPackages,
+  updateExtraPackagesForCommitRelease,
+  validateExtraPackageVersions,
+  type ExtraPackage,
+} from '../extraPackages.ts'
 import {
   build,
   getCommitHash,
@@ -29,10 +41,13 @@ import {
   type ReleaseMePackage,
 } from '../../../releaseMe.ts'
 
-async function workflowReleaseNpm() {
+async function workflowReleaseNpm(options?: { extraPackages?: string[] }) {
   const monorepoRootDir = await getMonorepoRootDir()
+  const npmWorkflow = getNpmReleaseWorkflow(monorepoRootDir)
   // E.g. after upgrading release-me without re-running `$ pnpm exec release-me init`
-  if (!isWorkflowFileUpToDate(monorepoRootDir, releaseNpmWorkflowFile)) fail(releaseNpmWorkflowFile.outdated)
+  if (!npmWorkflow || (npmWorkflow.isManaged && !isWorkflowFileUpToDate(monorepoRootDir, releaseNpmWorkflowFile))) {
+    fail(releaseNpmWorkflowFile.outdated)
+  }
   // Stable release: its Git tag (`v1.2.3` or `some-package@1.2.3`). Commit release: empty.
   const releaseTag = getEnv('RELEASE_TAG')
   const isCommitRelease = !releaseTag
@@ -45,19 +60,43 @@ async function workflowReleaseNpm() {
   }
   const filesMonorepo = await getFilesInsideDir(monorepoRootDir)
   const packages = getReleaseMePackages(filesMonorepo)
+  let extraPackages: ExtraPackage[]
+  try {
+    extraPackages = resolveExtraPackages(options?.extraPackages ?? [])
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err))
+  }
 
-  const toPublish = isCommitRelease
-    ? await prepareCommitRelease(packages, selectedPackage)
-    : [getTaggedPackage(releaseTag, packages)]
+  let toPublish: ReleaseMePackage[]
+  if (isCommitRelease) {
+    toPublish = await prepareCommitRelease(packages, selectedPackage, extraPackages)
+  } else {
+    const tagged = getTaggedPackage(releaseTag, packages)
+    assertExtraPackagesDistinct(extraPackages, [tagged])
+    const taggedVersion = getPackageJson(tagged.packageRootDir).packageJson.version!
+    try {
+      validateExtraPackageVersions(extraPackages, taggedVersion, releaseTag)
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err))
+    }
+    toPublish = [tagged]
+  }
   // Also the workspace packages they depend on, first: this fresh checkout has no build output yet
   for (const packageRootDir of getPackagesToBuild(toPublish, getWorkspacePackages(filesMonorepo))) {
     await build(packageRootDir)
   }
   const published: string[] = []
-  for (const pkg of toPublish) {
-    published.push(await publish(pkg, isCommitRelease))
+  // Publish staged extra packages (e.g. platform binary packages) before the main package(s) that depend on them
+  for (const pkg of [...extraPackages, ...toPublish]) {
+    published.push(await publish(pkg, isCommitRelease, npmWorkflow))
   }
   writeSummary(published, isCommitRelease)
+}
+
+function assertExtraPackagesDistinct(extraPackages: ExtraPackage[], mainPackages: ReleaseMePackage[]) {
+  const mainNames = new Set(mainPackages.map((p) => p.packageName))
+  const overlap = extraPackages.find((p) => mainNames.has(p.packageName))
+  if (overlap) fail(`Extra package ${overlap.packageName} is already one of the released packages.`)
 }
 
 function getWorkspacePackages(filesMonorepo: Awaited<ReturnType<typeof getFilesInsideDir>>): WorkspacePackage[] {
@@ -104,22 +143,34 @@ function parseReleaseTag(tag: string): { packageName: string | null; version: st
 }
 
 /** Sets the commit release version of the package `packageName` (empty: of all packages), and returns these packages */
-async function prepareCommitRelease(packages: ReleaseMePackage[], packageName: string): Promise<ReleaseMePackage[]> {
+async function prepareCommitRelease(
+  packages: ReleaseMePackage[],
+  packageName: string,
+  extraPackages: ExtraPackage[],
+): Promise<ReleaseMePackage[]> {
   const selected = packageName ? packages.filter((p) => p.packageName === packageName) : packages
   if (selected.length === 0) fail(`No package ${packageName} is released by release-me (packages: ${list(packages)}).`)
+  assertExtraPackagesDistinct(extraPackages, selected)
   const commitHash = await getCommitHash('HEAD')
+  const mainReleases: { packageRootDir: string; versionOld: string; versionNew: string }[] = []
   // Set all versions first: builds include them (PROJECT_VERSION.ts), and `$ pnpm pack` uses them to replace `workspace:` dependency versions
   for (const { packageRootDir } of selected) {
     const versionOld = getPackageJson(packageRootDir).packageJson.version!
     const versionNew = getCommitReleaseVersion(versionOld, commitHash)
     await updateVersionMacro(versionOld, versionNew, await getFilesInsideDir(packageRootDir))
     updatePackageJsonVersion(packageRootDir, versionNew)
+    mainReleases.push({ packageRootDir, versionOld, versionNew })
   }
+  updateExtraPackagesForCommitRelease(extraPackages, mainReleases)
   return selected
 }
 
 /** @returns The published package, e.g. `vike@0.4.271` */
-async function publish({ packageName, packageRootDir }: ReleaseMePackage, isCommitRelease: boolean): Promise<string> {
+async function publish(
+  { packageName, packageRootDir }: { packageName: string; packageRootDir: string },
+  isCommitRelease: boolean,
+  workflowFile: WorkflowFileRef,
+): Promise<string> {
   const { packageJson } = getPackageJson(packageRootDir)
   const spec = `${packageName}@${packageJson.version}`
   logTitle(`Publish ${spec}`)
@@ -131,19 +182,24 @@ async function publish({ packageName, packageRootDir }: ReleaseMePackage, isComm
   if (!isCommitRelease) {
     // - npm requires an explicit tag for pre-release versions and for versions lower than the highest published version: use `latest`, as `$ pnpm publish` does (unless package.json#publishConfig.tag is set).
     // - Provenance (npm's default with trusted publishing): the workflow runs on the tag's commit (the pushed tag, or the tag selected in "Use workflow from").
-    await npmPublish(packageName, spec, [tarball, ...(packageJson.publishConfig?.tag ? [] : ['--tag', 'latest'])])
+    await npmPublish(
+      packageName,
+      spec,
+      [tarball, ...(packageJson.publishConfig?.tag ? [] : ['--tag', 'latest'])],
+      workflowFile,
+    )
   } else {
     // - `$ npm publish` always sets a dist-tag: use the dist-tag `commit` and remove it afterwards.
     // - No provenance: it would point to the commit the workflow run belongs to (the tip of the branch selected in "Use workflow from"), which isn't necessarily the released commit.
     //   (A CLI flag, because package.json#publishConfig.provenance overrides env variables, but not CLI flags.)
-    await npmPublish(packageName, spec, [tarball, '--tag', 'commit', '--provenance=false'])
+    await npmPublish(packageName, spec, [tarball, '--tag', 'commit', '--provenance=false'], workflowFile)
     try {
       npm(['dist-tag', 'rm', packageName, 'commit'])
     } catch {
       const npmVersion = execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim()
       // Info, not a warning: the release succeeded and the dist-tag `commit` is harmless (`$ npm install` uses `latest`)
       console.log(
-        `(The npm dist-tag commit of ${packageName} wasn't removed: with trusted publishing, it requires npm >= 11.21.0 (this run uses npm ${npmVersion}) and, on npmjs.com, "Allow npm dist-tag" enabled for the trusted publisher ${releaseNpmWorkflowFile.fileName} of ${packageName}.)`,
+        `(The npm dist-tag commit of ${packageName} wasn't removed: with trusted publishing, it requires npm >= 11.21.0 (this run uses npm ${npmVersion}) and, on npmjs.com, "Allow npm dist-tag" enabled for the trusted publisher ${workflowFile.fileName} of ${packageName}.)`,
       )
     }
   }
@@ -188,7 +244,7 @@ function npm(args: string[]) {
 }
 
 /** `$ npm publish ${args}`, which fails with a helpful message if npm couldn't authenticate the GitHub Action */
-async function npmPublish(packageName: string, spec: string, args: string[]) {
+async function npmPublish(packageName: string, spec: string, args: string[], workflowFile: WorkflowFileRef) {
   args = ['publish', ...args]
   console.log(`$ npm ${args.join(' ')}`)
   // Shows npm's stderr, and keeps it to read npm's error code
@@ -197,12 +253,12 @@ async function npmPublish(packageName: string, spec: string, args: string[]) {
   const { failed, stderr } = await subprocess
   if (!failed) return
   // npm has no credentials: its trusted publishing failed (the workflow has the permission `id-token: write`, and no npm token)
-  if (/^npm error code ENEEDAUTH$/m.test(stderr)) fail(await getNeedAuthMessage(packageName, spec))
+  if (/^npm error code ENEEDAUTH$/m.test(stderr)) fail(await getNeedAuthMessage(packageName, spec, workflowFile))
   throw new Error(`Command failed: npm ${args.join(' ')}`)
 }
 
 /** Why npm couldn't authenticate the GitHub Action to publish `spec`, and how to fix it */
-async function getNeedAuthMessage(packageName: string, spec: string): Promise<string> {
+async function getNeedAuthMessage(packageName: string, spec: string, workflowFile: WorkflowFileRef): Promise<string> {
   if (await isMissingOnNpm(packageName)) return `npm can't publish ${spec}, because ${getNotOnNpmReason(packageName)}.`
   const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env
   // The page of this run, which has the button Re-run jobs
@@ -213,7 +269,7 @@ async function getNeedAuthMessage(packageName: string, spec: string): Promise<st
   const reRun = `${runLink ? `go to ${runLink} and press` : 'press'} ${pc.bold('Re-run jobs')}`
   // The connection is missing, or it doesn't match (e.g. another workflow file): `$ pnpm exec release-me npm-connection` fixes both
   return [
-    `${pc.red('❌')} npm <=> GitHub connection missing: ${pc.cyan(packageName)}`,
+    `${pc.red('❌')} npm <=> GitHub connection missing: ${pc.cyan(packageName)} (${pc.bold(workflowFile.fileName)})`,
     formatHint(`Run ${highlightCommand(npmConnectionCommand)} to set it up, then re-run this GitHub Action: ${reRun}`),
     `ℹ️ Alternatively, set up the connection yourself, see ${highlightCommand(`${npmConnectionCommand} --manual`)}`,
   ].join('\n')

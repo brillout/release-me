@@ -41,10 +41,10 @@ import {
   triggerCommitRelease,
 } from './github-actions/release-npm/githubAction.ts'
 import {
-  publishesViaGitHubAction,
-  releaseNpmWorkflowFile,
+  getNpmReleaseWorkflow,
   updateWorkflowFilesForCommitRelease,
   updateWorkflowFilesForStableRelease,
+  type NpmReleaseWorkflow,
 } from './github-actions/workflowFiles.ts'
 import { DEFAULT_BRANCH } from './github-actions/utils/git.ts'
 import * as path from 'path'
@@ -82,7 +82,8 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
   const monorepoRootDir = await getMonorepoRootDir()
   assertInstalledAtRoot(monorepoRootDir)
 
-  const viaGitHubAction = publishesViaGitHubAction(monorepoRootDir)
+  const npmWorkflow = getNpmReleaseWorkflow(monorepoRootDir)
+  const viaGitHubAction = npmWorkflow !== null
 
   await abortIfUncommitedChanges(monorepoRootDir)
 
@@ -103,7 +104,7 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   const monorepoInfo = analyzeMonorepo(filesMonorepo, packageRootDir, packageName)
 
-  logAnalysis(monorepoInfo, monorepoRootDir, packageRootDir, viaGitHubAction)
+  logAnalysis(monorepoInfo, monorepoRootDir, packageRootDir, npmWorkflow)
 
   if (viaGitHubAction) {
     // Before abortIfNotOnNpm(), so that the manual first publish it asks for has the right package.json#repository
@@ -113,9 +114,9 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
 
   if (!isCommitRelease && !args.force) await abortIfNotLatestMainCommit()
 
-  if (isCommitRelease && viaGitHubAction) {
+  if (isCommitRelease && npmWorkflow) {
     // The GitHub Action builds & publishes the commit release: there is nothing to do locally.
-    await triggerCommitRelease(packageName, versionNew, commitHashBegin, monorepoRootDir)
+    await triggerCommitRelease(packageName, versionNew, commitHashBegin, monorepoRootDir, npmWorkflow)
     return
   }
 
@@ -207,7 +208,7 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
   await makeGitCommit(monorepoRootDir, gitTag)
   await makeGitTag(gitTag)
   await gitPush(gitTag)
-  if (viaGitHubAction) await logStableRelease(gitTag, packageName, versionNew)
+  if (npmWorkflow) await logStableRelease(gitTag, packageName, versionNew, npmWorkflow)
 }
 
 function getPackageName(packageRootDir: string): { packageName: string; packageJsonPath: string } {
@@ -796,14 +797,14 @@ function logAnalysis(
   monorepoInfo: MonorepoInfo,
   monorepoRootDir: string,
   packageRootDir: string,
-  viaGitHubAction: boolean,
+  npmWorkflow: NpmReleaseWorkflow | null,
 ) {
   logTitle('Analysis result', true)
   console.log(`Package root directory: ${pc.bold(packageRootDir)} ${logDetail('process.cwd()')}`)
   console.log(
     `Publish to npm: ${
-      viaGitHubAction
-        ? `GitHub Action ${pc.bold(releaseNpmWorkflowFile.fileName)} ${logDetail(releaseNpmWorkflowFile.filePath)}`
+      npmWorkflow
+        ? `GitHub Action ${pc.bold(npmWorkflow.fileName)} ${logDetail(npmWorkflow.filePath)}`
         : `locally ${logDetail('$ pnpm publish')}`
     }`,
   )

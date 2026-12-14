@@ -2,10 +2,14 @@ export { getTrustedPublisherManual }
 export { getAccessLink }
 
 import pc from '@brillout/picocolors'
-import { releaseNpmWorkflowFile } from '../workflowFiles.ts'
+import { releaseNpmWorkflowFile, type WorkflowFileRef } from '../workflowFiles.ts'
 
-/** The steps to set up, on npmjs.com, the trusted publisher of the packages `packageNames` for the GitHub Action release-npm.yml of the GitHub repository `repo` (e.g. `vikejs/vike`) */
-function getTrustedPublisherSteps(packageNames: string[], repo: string | null): string[] {
+/** The steps to set up, on npmjs.com, the trusted publisher of the packages `packageNames` for `workflowFile` of the GitHub repository `repo` (e.g. `vikejs/vike`) */
+function getTrustedPublisherSteps(
+  packageNames: string[],
+  repo: string | null,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
+): string[] {
   const [owner, repoName] = repo ? repo.split('/') : []
   const links = packageNames.map(getAccessLink)
   const steps =
@@ -15,7 +19,7 @@ function getTrustedPublisherSteps(packageNames: string[], repo: string | null): 
   const fields = [
     ['Organization or user', owner ?? '<owner>'],
     ['Repository', repoName ?? '<repo>'],
-    ['Workflow filename', releaseNpmWorkflowFile.fileName],
+    ['Workflow filename', workflowFile.fileName],
     ['Allow npm publish', '✅'],
     // `$ npm dist-tag rm` removes the dist-tag that `$ npm publish` requires for commit releases (see ./cli/workflow-release-npm.ts)
     ['Allow npm dist-tag', '✅'],
@@ -28,7 +32,11 @@ function getTrustedPublisherSteps(packageNames: string[], repo: string | null): 
 }
 
 /** The manual steps to set up the trusted publishers of the packages `packageNames` on npmjs.com */
-function getTrustedPublisherManual(packageNames: string[], repo: string | null): string[] {
+function getTrustedPublisherManual(
+  packageNames: string[],
+  repo: string | null,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
+): string[] {
   const trustedPublisher = `${
     packageNames.length === 1 ? 'the trusted publisher' : 'the trusted publishers'
   } of ${packageNames.map((p) => pc.cyan(p)).join(', ')}`
@@ -36,7 +44,7 @@ function getTrustedPublisherManual(packageNames: string[], repo: string | null):
     `Set up ${trustedPublisher} on npmjs.com (or, if ${
       packageNames.length === 1 ? 'it already has one' : 'a package already has one'
     }, check that it matches):`,
-    ...getTrustedPublisherSteps(packageNames, repo),
+    ...getTrustedPublisherSteps(packageNames, repo, workflowFile),
     `   ${pc.bold(
       '⚠️  Use it within 2 days',
     )} to persist the connection (e.g. make a commit release) after creating it (otherwise the connection creation is cancelled)`,

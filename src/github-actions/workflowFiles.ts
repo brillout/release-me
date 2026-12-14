@@ -1,3 +1,4 @@
+export { getNpmReleaseWorkflow }
 export { getWorkflowFilesToInit }
 export { isWorkflowFileUpToDate }
 export { publishesViaGitHubAction }
@@ -6,8 +7,10 @@ export { releaseNpmWorkflowFile }
 export { updateWorkflowFilesForCommitRelease }
 export { updateWorkflowFilesForStableRelease }
 export { writeWorkflowFiles }
+export type { NpmReleaseWorkflow }
 export type { WorkflowFile }
 export type { WorkflowFileOptions }
+export type { WorkflowFileRef }
 export type { WriteResult }
 
 // The GitHub Actions of release-me, see https://github.com/brillout/release-me#github-action-npm-release, https://github.com/brillout/release-me#github-action-github-release, and https://github.com/brillout/release-me#github-action-release-lint
@@ -73,9 +76,46 @@ const workflowFiles = [releaseNpmWorkflowFile, releaseGitHubWorkflowFile, releas
 
 const thisPackageRootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
-/** Whether the repository publishes to npm via the GitHub Action (instead of locally) */
+type WorkflowFileRef = Pick<WorkflowFile, 'fileName' | 'filePath'>
+type NpmReleaseWorkflow = WorkflowFileRef & { isManaged: boolean }
+
+/**
+ * The GitHub Action that publishes to npm: `.github/workflows/release-npm.yml` (managed by `release-me init`), or a
+ * single custom `.github/workflows/*.{yml,yaml}` workflow that runs `pnpm exec release-me workflow-release-npm`.
+ */
+function getNpmReleaseWorkflow(monorepoRootDir: string): NpmReleaseWorkflow | null {
+  if (isReleaseMeWorkflowFile(readWorkflowFile(monorepoRootDir, releaseNpmWorkflowFile), releaseNpmWorkflowFile)) {
+    return {
+      fileName: releaseNpmWorkflowFile.fileName,
+      filePath: releaseNpmWorkflowFile.filePath,
+      isManaged: true,
+    }
+  }
+  const workflowsDir = path.join(monorepoRootDir, '.github/workflows')
+  let fileNames: string[]
+  try {
+    fileNames = fs.readdirSync(workflowsDir)
+  } catch {
+    return null
+  }
+  const matches = fileNames
+    .filter((fileName) => fileName.endsWith('.yml') || fileName.endsWith('.yaml'))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .filter((fileName) => isReleaseMeWorkflowFile(readFile(path.join(workflowsDir, fileName)), releaseNpmWorkflowFile))
+  if (matches.length > 1) {
+    const filePaths = matches.map((fileName) => getWorkflowFilePath(fileName)).join(', ')
+    throw new Error(
+      pc.red(pc.bold(`Multiple GitHub Actions run ${releaseNpmWorkflowFile.command}: ${filePaths}. Keep only one.`)),
+    )
+  }
+  const [fileName] = matches
+  if (!fileName) return null
+  return { fileName, filePath: getWorkflowFilePath(fileName), isManaged: false }
+}
+
+/** Whether the repository publishes to npm via a GitHub Action (instead of locally) */
 function publishesViaGitHubAction(monorepoRootDir: string): boolean {
-  return getWorkflowFilesSetUp(monorepoRootDir).includes(releaseNpmWorkflowFile)
+  return getNpmReleaseWorkflow(monorepoRootDir) !== null
 }
 
 /** The workflow files that the repository sets up and that aren't copies of the installed release-me's (e.g. after upgrading release-me) */
@@ -200,7 +240,13 @@ function getWorkflowFilesToInit(
     return { workflowFilesToInit: selected.filter((w) => !isSkipped(w)), skipped: selected.filter(isSkipped) }
   }
   if (workflowFilesSetUp.length > 0) return { workflowFilesToInit: workflowFilesSetUp, skipped: [] }
-  return { workflowFilesToInit: workflowFiles.filter((w) => !isSkipped(w)), skipped: [] }
+  const hasCustomNpmWorkflow = getNpmReleaseWorkflow(monorepoRootDir)?.isManaged === false
+  return {
+    workflowFilesToInit: workflowFiles.filter(
+      (w) => !isSkipped(w) && !(hasCustomNpmWorkflow && w === releaseNpmWorkflowFile),
+    ),
+    skipped: [],
+  }
 }
 
 function isWorkflowFileUpToDate(monorepoRootDir: string, workflowFile: WorkflowFile): boolean {

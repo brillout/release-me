@@ -186,7 +186,36 @@ pnpm exec release-me init --npm
 > With the GitHub Action, anyone with write access can publish: **only give repository write access to people you trust**.
 
 > [!NOTE]
-> It's optional: if your repository doesn't have the `.github/workflows/release-npm.yml` file, then the release commands (e.g. `$ release-me patch`) publish directly to npm from your machine (requires 2FA).
+> It's optional: if your repository doesn't have `.github/workflows/release-npm.yml` (or a custom workflow running `pnpm exec release-me workflow-release-npm`), then the release commands (e.g. `$ release-me patch`) publish directly to npm from your machine (requires 2FA).
+
+### Custom workflow & platform binary packages
+
+If your repository needs a custom release workflow (for example, `.github/workflows/release.yml` with a cross-compilation matrix for native binaries), call `pnpm exec release-me workflow-release-npm` from your publish job instead of using `.github/workflows/release-npm.yml`:
+
+```yaml
+publish:
+  needs: build
+  runs-on: ubuntu-latest
+  permissions:
+    contents: read
+    id-token: write
+  steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-node@v7
+      with:
+        node-version: lts/*
+    - uses: pnpm/action-setup@v6
+    - run: pnpm install --ignore-scripts
+    - run: node scripts/prepare-npm.mjs --out npm-dist
+    - run: pnpm exec release-me workflow-release-npm --extra-packages npm-dist/my-pkg-*
+      env:
+        RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        COMMIT_RELEASE__PACKAGE_NAME: ''
+```
+
+- `@brillout/release-me` automatically discovers a single custom `.github/workflows/*.{yml,yaml}` file that runs `pnpm exec release-me workflow-release-npm`, and `init` leaves it untouched.
+- `--extra-packages <dirs...>` publishes staged companion packages (such as platform binary packages) before the main package(s), validating their version on stable releases and bumping them alongside exact-version `optionalDependencies` on commit releases.
+- `$ pnpm exec release-me npm-connection` (and `init`) automatically connects exact-version platform `optionalDependencies` packages (e.g. `my-pkg-linux-x64`, `@scope/my-pkg-darwin-arm64`) to your custom workflow alongside the main package.
 
 <br/>
 

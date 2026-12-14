@@ -2,13 +2,14 @@ export { getPublishingStatus }
 export { describeWorkflow }
 export { getProvenanceWorkflow }
 export { isMissingOnNpm }
+export { isReleaseNpmWorkflow }
 export type { PublishingStatus }
 
 // What npm's registry (no login needed) tells about a package: whether it exists, and whether its npm <=> GitHub
 // connection (npm's trusted publisher) is in use: whether a release was published by a trusted publisher, and, if the release has provenance (stable
 // releases), by which workflow. To read the connections themselves, see ./npmTrust.ts (it requires an npm login and 2FA).
 
-import { releaseNpmWorkflowFile } from '../workflowFiles.ts'
+import { releaseNpmWorkflowFile, type WorkflowFileRef } from '../workflowFiles.ts'
 
 // The registry of trusted publishing
 const REGISTRY = 'https://registry.npmjs.org'
@@ -33,8 +34,12 @@ type PublishingStatus =
   /** npm's registry didn't reply (e.g. offline) */
   | { status: 'unknown' }
 
-/** Whether the package `packageName` is published by the trusted publisher of the GitHub Action release-npm.yml of the GitHub repository `repo` (e.g. `vikejs/vike`), according to npm's registry */
-async function getPublishingStatus(packageName: string, repo: string): Promise<PublishingStatus> {
+/** Whether the package `packageName` is published by the trusted publisher of `workflowFile` of the GitHub repository `repo` (e.g. `vikejs/vike`), according to npm's registry */
+async function getPublishingStatus(
+  packageName: string,
+  repo: string,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
+): Promise<PublishingStatus> {
   let latest: { version: string; publisher: string | null; otherWorkflow: ProvenanceWorkflow | null } | null = null
   for (const distTag of DIST_TAGS) {
     const release = await fetchJson(`${getPackageUrl(packageName)}/${distTag}`)
@@ -48,7 +53,9 @@ async function getPublishingStatus(packageName: string, repo: string): Promise<P
       if (!attestationsUrl) return { status: 'in-use', version, workflow: null }
       const attestations = await fetchJson(attestationsUrl)
       const workflow = attestations && getProvenanceWorkflow(attestations)
-      if (!workflow || isReleaseNpmWorkflow(workflow, repo)) return { status: 'in-use', version, workflow }
+      if (!workflow || isReleaseNpmWorkflow(workflow, repo, workflowFile)) {
+        return { status: 'in-use', version, workflow }
+      }
       otherWorkflow = workflow
     }
     latest ??= { version, publisher: release._npmUser?.name ?? null, otherWorkflow }
@@ -76,10 +83,14 @@ function getProvenanceWorkflow(attestations: any): ProvenanceWorkflow | null {
   }
   return null
 }
-function isReleaseNpmWorkflow(workflow: ProvenanceWorkflow, repo: string): boolean {
+function isReleaseNpmWorkflow(
+  workflow: ProvenanceWorkflow,
+  repo: string,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
+): boolean {
   return (
     workflow.repository?.toLowerCase() === `https://github.com/${repo}`.toLowerCase() &&
-    workflow.path === releaseNpmWorkflowFile.filePath
+    workflow.path === workflowFile.filePath
   )
 }
 /** E.g. `vikejs/vike .github/workflows/release-npm.yml` */

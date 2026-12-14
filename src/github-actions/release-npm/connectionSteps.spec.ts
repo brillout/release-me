@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import pc from '@brillout/picocolors'
 import { createCommitReleaseStep, getConnectStep } from './connectionSteps.ts'
+import { getTrustedPublisherManual } from './trustedPublisher.ts'
 import type { PackageJsonStep } from '../packageJsonSteps.ts'
 import type { Step } from '../steps.ts'
 
@@ -49,5 +50,29 @@ describe('createCommitReleaseStep()', () => {
       "the package.json changes aren't on GitHub yet",
     )
     expect(getNotPossibleReason(step, [connectStep, repositoryStep, pushStep])).toBe(null)
+  })
+  it('propagates a custom workflow file to label, reason, manual CTA, and trusted publisher manual', () => {
+    const customWorkflow = { fileName: 'release.yml', filePath: '.github/workflows/release.yml' }
+    const step = createCommitReleaseStep({
+      repo,
+      allPackageNames: ['vike'],
+      connectSteps: [connectStep],
+      ghUnavailableReason: null,
+      isWorkflowOnGitHub: false,
+      packageJsonSteps: [],
+      pushStep,
+      workflowFile: customWorkflow,
+    })
+    expect(pc.rm(step.label)).toContain('$ gh workflow run release.yml')
+    expect(getNotPossibleReason(step, [connectStep])).toBe("release.yml isn't on GitHub yet")
+    const manualText = typeof step.manual === 'function' ? step.manual((s) => s === connectStep) : step.manual
+    expect(pc.rm(manualText!)).toContain('https://github.com/vikejs/vike/actions/workflows/release.yml')
+    expect(pc.rm(manualText!)).toContain('after pushing release.yml')
+
+    const trustedManual = getTrustedPublisherManual(['vike', 'vike-linux-x64'], repo, customWorkflow)
+      .map((line) => pc.rm(line))
+      .join('\n')
+    expect(trustedManual).toContain('Workflow filename     release.yml')
+    expect(trustedManual).not.toContain('release-npm.yml')
   })
 })

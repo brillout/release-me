@@ -20,7 +20,7 @@ export type { TrustedPublisher }
 
 import pc from '@brillout/picocolors'
 import execa from 'execa'
-import { releaseNpmWorkflowFile } from '../workflowFiles.ts'
+import { releaseNpmWorkflowFile, type WorkflowFileRef } from '../workflowFiles.ts'
 import { askQuestion } from '../../utils/ask.ts'
 import { highlightCommand, logCommand, logDetail } from '../../utils.ts'
 
@@ -86,15 +86,19 @@ async function throttle() {
   lastNpmTrustRun = Date.now()
 }
 
-/** Creates the trusted publisher of the GitHub Action release-npm.yml of the GitHub repository `repo`. @returns Whether it succeeded */
-async function createTrustedPublisher(packageName: string, repo: string): Promise<boolean> {
+/** Creates the trusted publisher of `workflowFile` of the GitHub repository `repo`. @returns Whether it succeeded */
+async function createTrustedPublisher(
+  packageName: string,
+  repo: string,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
+): Promise<boolean> {
   await throttle()
   return runNpm([
     'trust',
     'github',
     packageName,
     '--file',
-    releaseNpmWorkflowFile.fileName,
+    workflowFile.fileName,
     '--repository',
     repo,
     '--allow-publish',
@@ -206,14 +210,18 @@ function parseNpmTrustList(stdout: string): TrustedPublisher[] | null {
   return objects
 }
 
-/** Whether `trustedPublisher` is the trusted publisher of the GitHub Action release-npm.yml of the GitHub repository `repo` */
-function isExpectedTrustedPublisher(trustedPublisher: TrustedPublisher, repo: string): boolean {
+/** Whether `trustedPublisher` is the trusted publisher of `workflowFile` of the GitHub repository `repo` */
+function isExpectedTrustedPublisher(
+  trustedPublisher: TrustedPublisher,
+  repo: string,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
+): boolean {
   const { type, repository, file, environment, permissions } = trustedPublisher
   return (
     (type ?? 'github') === 'github' &&
     repository?.toLowerCase() === repo.toLowerCase() &&
-    file === releaseNpmWorkflowFile.fileName &&
-    // release-npm.yml doesn't use a GitHub environment
+    file === workflowFile.fileName &&
+    // The release workflow doesn't use a GitHub environment
     !environment &&
     // `--allow-publish`
     (!permissions || permissions.includes('createPackage'))
