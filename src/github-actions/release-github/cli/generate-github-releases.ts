@@ -11,12 +11,15 @@ import { syncPackage, type SyncContext } from '../sync-github-releases/sync-pack
 import { createReleasesClientFromEnv, getGitHubToken, getPushedFiles, getRepo } from '../utils/github-env.ts'
 import {
   getGitHubReleaseWorkflow,
+  getNpmReleaseWorkflow,
+  hasWorkflowDispatch,
   isWorkflowFileUpToDate,
   releaseGitHubWorkflowFile,
   type WorkflowFileRef,
 } from '../../workflowFiles.ts'
 import { generateGithubReleasesCommand } from '../../commands.ts'
 import { fail } from '../../utils/fail.ts'
+import { DEFAULT_BRANCH } from '../../utils/git.ts'
 import { getRunWorkflowCta, getWorkflowLink } from '../../utils/workflowLink.ts'
 import { getMonorepoRootDir } from '../../../releaseMe.ts'
 import { highlightCommand, logDetail } from '../../../utils.ts'
@@ -39,6 +42,22 @@ async function generateGithubReleases({
   ) {
     fail(releaseGitHubWorkflowFile.outdated)
   }
+  if (
+    process.env.GITHUB_ACTIONS &&
+    ((process.env.GITHUB_REF_TYPE && process.env.GITHUB_REF_TYPE !== 'branch') ||
+      (process.env.GITHUB_REF_NAME && process.env.GITHUB_REF_NAME !== DEFAULT_BRANCH))
+  ) {
+    const ref = process.env.GITHUB_REF_NAME
+      ? `${process.env.GITHUB_REF_TYPE ?? 'ref'} ${pc.bold(process.env.GITHUB_REF_NAME)}`
+      : `ref type ${pc.bold(process.env.GITHUB_REF_TYPE!)}`
+    fail(
+      `generate-github-releases can only run on branch ${pc.bold(
+        DEFAULT_BRANCH,
+      )} (current ref: ${ref}): full CHANGELOG.md sync from an older tag or branch would delete newer GitHub Releases. Guard the job with ${pc.bold(
+        `if: github.ref_type == 'branch' && github.ref_name == '${DEFAULT_BRANCH}'`,
+      )}.`,
+    )
+  }
 
   const { packages, hasMultiplePackages } = await getPackages(monorepoRootDir)
   const packagesToSync = getPackagesToSync(packages, { packageArgs, cwd, pushedFiles: getPushedFiles() })
@@ -47,9 +66,13 @@ async function generateGithubReleases({
     return
   }
 
-  // Locally, without token: the GitHub Action can sync instead
+  // Locally, without token: only offer "Run workflow" for a standalone GitHub Releases workflow with workflow_dispatch
   const canUseWorkflow =
-    githubWorkflow && (!githubWorkflow.isManaged || isWorkflowFileUpToDate(monorepoRootDir, releaseGitHubWorkflowFile))
+    githubWorkflow &&
+    (githubWorkflow.isManaged
+      ? isWorkflowFileUpToDate(monorepoRootDir, releaseGitHubWorkflowFile)
+      : githubWorkflow.fileName !== getNpmReleaseWorkflow(monorepoRootDir)?.fileName &&
+        hasWorkflowDispatch(monorepoRootDir, githubWorkflow))
   if (!dryRun && !process.env.GITHUB_ACTIONS && canUseWorkflow && !(await getGitHubToken())) {
     await logRunWorkflow(packageArgs, githubWorkflow)
     return
