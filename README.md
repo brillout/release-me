@@ -127,7 +127,9 @@ That's it.
 
 Follow Conventional Commits ([conventionalcommits.org](https://www.conventionalcommits.org)) for proper `CHANGELOG.md` generation.
 
-- TODO/ai add ToC
+[Basics](#basics)\
+[Breaking changes](#breaking-changes)\
+[Monorepo](#monorepo)
 
 ### Basics
 
@@ -135,7 +137,8 @@ Follow Conventional Commits ([conventionalcommits.org](https://www.conventionalc
 
 - `fix:` => improves existing functionality (e.g. bug fix)
 - `feat:` => adds new functionality
-- TODO/ai add missing
+- `perf:` => improves performance
+- `revert:` => reverts a previous change
 
 ### Breaking changes
 
