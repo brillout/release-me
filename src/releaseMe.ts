@@ -19,6 +19,7 @@ export { isReleaseScript }
 export { getPrivatePackageError }
 export { noPackageToReleaseError }
 export { thisPackageName }
+export { updateCompanionOptionalDependencies }
 export { updatePackageJsonVersion }
 export { updateVersionMacro }
 export type { Files }
@@ -40,6 +41,7 @@ import {
   logStableRelease,
   triggerCommitRelease,
 } from './github-actions/release-npm/githubAction.ts'
+import { isPlatformPackageName } from './github-actions/release-npm/companionPackages.ts'
 import {
   getNpmReleaseWorkflow,
   updateWorkflowFilesForCommitRelease,
@@ -143,6 +145,12 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
   updatePackageJsonVersion(packageRootDir, versionNew)
 
   await updateDependencies(packageName, versionNew, versionOld, filesMonorepo)
+  updateCompanionOptionalDependencies(
+    packageRootDir,
+    versionOld,
+    versionNew,
+    new Set(monorepoInfo.monorepoPackages.map(({ packageName }) => packageName)),
+  )
 
   const gitTagPrefix = getGitTagPrefix(packageName, monorepoInfo.hasMultiplePackages)
 
@@ -561,6 +569,23 @@ function updatePackageJsonVersion(packageRootDir: string, versionNew: string) {
   modifyPackageJson(`${packageRootDir}/package.json`, (pkg) => {
     pkg.version = versionNew
   })
+}
+function updateCompanionOptionalDependencies(
+  packageRootDir: string,
+  versionOld: string,
+  versionNew: string,
+  managedPackageNames: ReadonlySet<string>,
+) {
+  const { packageJson, packageJsonPath } = getPackageJson(packageRootDir)
+  if (!packageJson.optionalDependencies) return
+  let hasChanged = false
+  for (const [depName, depVersion] of Object.entries(packageJson.optionalDependencies)) {
+    if (depVersion === versionOld && isPlatformPackageName(depName) && !managedPackageNames.has(depName)) {
+      packageJson.optionalDependencies[depName] = versionNew
+      hasChanged = true
+    }
+  }
+  if (hasChanged) writePackageJson(packageJsonPath, packageJson)
 }
 
 function getFilesMonorepoPackageJson(filesMonorepo: Files): Files {

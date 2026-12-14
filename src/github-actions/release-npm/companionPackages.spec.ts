@@ -2,8 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { getCompanionPlatformPackages } from './companionPackages.ts'
-import type { ReleaseMePackage } from '../../releaseMe.ts'
+import {
+  getCompanionPlatformPackageOwners,
+  getCompanionPlatformPackages,
+  isPlatformPackageName,
+} from './companionPackages.ts'
+import { updateCompanionOptionalDependencies, type ReleaseMePackage } from '../../releaseMe.ts'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -69,5 +73,79 @@ describe('getCompanionPlatformPackages()', () => {
     const noOptDeps = createPackage({ name: 'plain-pkg', version: '0.4.0' }, 'plain')
 
     expect(getCompanionPlatformPackages([main, inRepo, noOptDeps])).toEqual(['my-cli-darwin-arm64', 'my-cli-linux-x64'])
+  })
+
+  it('recognizes all Node/esbuild/Rollup/napi-rs platform suffixes and maps owners', () => {
+    const cli = createPackage({
+      name: 'cli',
+      version: '1.0.0',
+      optionalDependencies: {
+        '@esbuild/aix-ppc64': '1.0.0',
+        '@esbuild/netbsd-x64': '1.0.0',
+        '@esbuild/darwin-arm64': '1.0.0',
+        '@scope/cli-linux-x64-musl': '1.0.0',
+        '@scope/cli-linux-arm-gnueabihf': '1.0.0',
+        'cli-openharmony-arm64': '1.0.0',
+        'cli-linux-loong64-gnu': '1.0.0',
+        'cli-linux-mips64el-gnuabi64': '1.0.0',
+        'cli-linux-ppc64le-gnu': '1.0.0',
+        'cli-sunos-sparc64': '1.0.0',
+        'cli-win32-x86-msvc': '1.0.0',
+        fsevents: '1.0.0',
+        'cli-win32-x64': '^1.0.0',
+      },
+    })
+    const another = createPackage({ name: 'another', version: '2.3.4' }, 'another')
+
+    expect(isPlatformPackageName('@esbuild/aix-ppc64')).toBe(true)
+    expect(isPlatformPackageName('@esbuild/netbsd-x64')).toBe(true)
+    expect(isPlatformPackageName('@scope/cli-linux-arm-gnueabihf')).toBe(true)
+    expect(isPlatformPackageName('fsevents')).toBe(false)
+
+    const companions = getCompanionPlatformPackages([cli, another])
+    expect(companions).toEqual([
+      '@esbuild/aix-ppc64',
+      '@esbuild/darwin-arm64',
+      '@esbuild/netbsd-x64',
+      '@scope/cli-linux-arm-gnueabihf',
+      '@scope/cli-linux-x64-musl',
+      'cli-linux-loong64-gnu',
+      'cli-linux-mips64el-gnuabi64',
+      'cli-linux-ppc64le-gnu',
+      'cli-openharmony-arm64',
+      'cli-sunos-sparc64',
+      'cli-win32-x86-msvc',
+    ])
+
+    const owners = getCompanionPlatformPackageOwners([cli, another])
+    expect(owners.get('@esbuild/aix-ppc64')).toBe('cli')
+    expect(owners.get('@scope/cli-linux-arm-gnueabihf')).toBe('cli')
+    expect(owners.has('fsevents')).toBe(false)
+    expect(owners.has('cli-win32-x64')).toBe(false)
+  })
+})
+
+describe('updateCompanionOptionalDependencies()', () => {
+  it('bumps exact-version companion platform optionalDependencies and leaves ranges, non-platform, and managed packages untouched', () => {
+    const cli = createPackage({
+      name: 'cli',
+      version: '1.0.1',
+      optionalDependencies: {
+        'cli-linux-x64': '1.0.0',
+        '@scope/cli-linux-arm-gnueabihf': '1.0.0',
+        'cli-win32-x64': '^1.0.0',
+        fsevents: '1.0.0',
+        'managed-linux-x64': '1.0.0',
+      },
+    })
+    updateCompanionOptionalDependencies(cli.packageRootDir, '1.0.0', '1.0.1', new Set(['cli', 'managed-linux-x64']))
+    const updated = JSON.parse(fs.readFileSync(path.join(cli.packageRootDir, 'package.json'), 'utf8'))
+    expect(updated.optionalDependencies).toEqual({
+      'cli-linux-x64': '1.0.1',
+      '@scope/cli-linux-arm-gnueabihf': '1.0.1',
+      'cli-win32-x64': '^1.0.0',
+      fsevents: '1.0.0',
+      'managed-linux-x64': '1.0.0',
+    })
   })
 })

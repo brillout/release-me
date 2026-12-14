@@ -68,18 +68,20 @@ async function workflowReleaseNpm(options?: { extraPackages?: string[] }) {
   }
 
   let toPublish: ReleaseMePackage[]
+  let extrasToPublish: ExtraPackage[]
   if (isCommitRelease) {
-    toPublish = await prepareCommitRelease(packages, selectedPackage, extraPackages)
+    ;({ toPublish, extrasToPublish } = await prepareCommitRelease(packages, selectedPackage, extraPackages))
   } else {
     const tagged = getTaggedPackage(releaseTag, packages)
     assertExtraPackagesDistinct(extraPackages, [tagged])
     const taggedVersion = getPackageJson(tagged.packageRootDir).packageJson.version!
     try {
-      validateExtraPackageVersions(extraPackages, taggedVersion, releaseTag)
+      validateExtraPackageVersions(extraPackages, taggedVersion, releaseTag, tagged)
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err))
     }
     toPublish = [tagged]
+    extrasToPublish = extraPackages
   }
   // Also the workspace packages they depend on, first: this fresh checkout has no build output yet
   for (const packageRootDir of getPackagesToBuild(toPublish, getWorkspacePackages(filesMonorepo))) {
@@ -87,7 +89,7 @@ async function workflowReleaseNpm(options?: { extraPackages?: string[] }) {
   }
   const published: string[] = []
   // Publish staged extra packages (e.g. platform binary packages) before the main package(s) that depend on them
-  for (const pkg of [...extraPackages, ...toPublish]) {
+  for (const pkg of [...extrasToPublish, ...toPublish]) {
     published.push(await publish(pkg, isCommitRelease, npmWorkflow))
   }
   writeSummary(published, isCommitRelease)
@@ -147,22 +149,27 @@ async function prepareCommitRelease(
   packages: ReleaseMePackage[],
   packageName: string,
   extraPackages: ExtraPackage[],
-): Promise<ReleaseMePackage[]> {
+): Promise<{ toPublish: ReleaseMePackage[]; extrasToPublish: ExtraPackage[] }> {
   const selected = packageName ? packages.filter((p) => p.packageName === packageName) : packages
   if (selected.length === 0) fail(`No package ${packageName} is released by release-me (packages: ${list(packages)}).`)
   assertExtraPackagesDistinct(extraPackages, selected)
   const commitHash = await getCommitHash('HEAD')
-  const mainReleases: { packageRootDir: string; versionOld: string; versionNew: string }[] = []
+  const mainReleases: { packageName: string; packageRootDir: string; versionOld: string; versionNew: string }[] = []
   // Set all versions first: builds include them (PROJECT_VERSION.ts), and `$ pnpm pack` uses them to replace `workspace:` dependency versions
-  for (const { packageRootDir } of selected) {
+  for (const { packageName: selectedName, packageRootDir } of selected) {
     const versionOld = getPackageJson(packageRootDir).packageJson.version!
     const versionNew = getCommitReleaseVersion(versionOld, commitHash)
     await updateVersionMacro(versionOld, versionNew, await getFilesInsideDir(packageRootDir))
     updatePackageJsonVersion(packageRootDir, versionNew)
-    mainReleases.push({ packageRootDir, versionOld, versionNew })
+    mainReleases.push({ packageName: selectedName, packageRootDir, versionOld, versionNew })
   }
-  updateExtraPackagesForCommitRelease(extraPackages, mainReleases)
-  return selected
+  let extrasToPublish: ExtraPackage[]
+  try {
+    extrasToPublish = updateExtraPackagesForCommitRelease(extraPackages, mainReleases, packages)
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err))
+  }
+  return { toPublish: selected, extrasToPublish }
 }
 
 /** @returns The published package, e.g. `vike@0.4.271` */

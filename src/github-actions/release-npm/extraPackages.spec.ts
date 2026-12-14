@@ -85,6 +85,40 @@ describe('validateExtraPackageVersions()', () => {
       /Extra package cli-linux-x64 has version 1\.2\.2, expected 1\.2\.3 \(matching release tag v1\.2\.3\)/,
     )
   })
+
+  it('rejects a stale exact optionalDependencies pin on the main package while allowing matching pins and ranges', () => {
+    const root = makeTempDir()
+    const mainDir = path.join(root, 'main')
+    writePkg(mainDir, {
+      name: 'cli',
+      version: '1.0.1',
+      optionalDependencies: {
+        'cli-linux-x64': '1.0.0',
+        'cli-darwin-arm64': '1.0.1',
+        'cli-win32-x64': '^1.0.0',
+      },
+    })
+    const mainPackage = { packageName: 'cli', packageRootDir: mainDir }
+    expect(() =>
+      validateExtraPackageVersions(
+        [
+          { packageName: 'cli-darwin-arm64', packageRootDir: '/a', version: '1.0.1' },
+          { packageName: 'cli-win32-x64', packageRootDir: '/b', version: '1.0.1' },
+        ],
+        '1.0.1',
+        'v1.0.1',
+        mainPackage,
+      ),
+    ).not.toThrow()
+    expect(() =>
+      validateExtraPackageVersions(
+        [{ packageName: 'cli-linux-x64', packageRootDir: '/c', version: '1.0.1' }],
+        '1.0.1',
+        'v1.0.1',
+        mainPackage,
+      ),
+    ).toThrow(/cli's optionalDependencies pins cli-linux-x64 to 1\.0\.0, expected 1\.0\.1/)
+  })
 })
 
 describe('updateExtraPackagesForCommitRelease()', () => {
@@ -93,7 +127,6 @@ describe('updateExtraPackagesForCommitRelease()', () => {
     const mainDir = path.join(root, 'main')
     const linuxDir = path.join(root, 'npm-dist/cli-linux-x64')
     const darwinDir = path.join(root, 'npm-dist/cli-darwin-arm64')
-    const otherDir = path.join(root, 'npm-dist/other-linux-x64')
 
     const mainPkgPath = writePkg(mainDir, {
       name: 'cli',
@@ -108,16 +141,15 @@ describe('updateExtraPackagesForCommitRelease()', () => {
     })
     const linuxPkgPath = writePkg(linuxDir, { name: 'cli-linux-x64', version: '1.2.3' })
     const darwinPkgPath = writePkg(darwinDir, { name: 'cli-darwin-arm64', version: '1.2.3' })
-    const otherPkgPath = writePkg(otherDir, { name: 'other-linux-x64', version: '9.9.9' })
 
-    const extras = resolveExtraPackages([linuxDir, darwinDir, otherDir])
-    updateExtraPackagesForCommitRelease(extras, [
-      { packageRootDir: mainDir, versionOld: '1.2.3', versionNew: '1.2.3-commit-abc1234' },
+    const extras = resolveExtraPackages([linuxDir, darwinDir])
+    const toPublish = updateExtraPackagesForCommitRelease(extras, [
+      { packageName: 'cli', packageRootDir: mainDir, versionOld: '1.2.3', versionNew: '1.2.3-commit-abc1234' },
     ])
 
+    expect(toPublish.map((p) => p.packageName)).toEqual(['cli-darwin-arm64', 'cli-linux-x64'])
     expect(JSON.parse(fs.readFileSync(linuxPkgPath, 'utf8')).version).toBe('1.2.3-commit-abc1234')
     expect(JSON.parse(fs.readFileSync(darwinPkgPath, 'utf8')).version).toBe('1.2.3-commit-abc1234')
-    expect(JSON.parse(fs.readFileSync(otherPkgPath, 'utf8')).version).toBe('9.9.9')
     expect(JSON.parse(fs.readFileSync(mainPkgPath, 'utf8')).optionalDependencies).toEqual({
       'cli-linux-x64': '1.2.3-commit-abc1234',
       'cli-darwin-arm64': '1.2.3-commit-abc1234',
@@ -125,6 +157,75 @@ describe('updateExtraPackagesForCommitRelease()', () => {
       'range-dep-linux-x64': '^1.2.3',
       fsevents: '1.2.3',
     })
+  })
+
+  it('excludes extras owned exclusively by unselected workspace packages', () => {
+    const root = makeTempDir()
+    const cliDir = path.join(root, 'packages/cli')
+    const anotherDir = path.join(root, 'packages/another')
+    const linuxDir = path.join(root, 'npm-dist/cli-linux-x64')
+    const darwinDir = path.join(root, 'npm-dist/cli-darwin-arm64')
+
+    writePkg(cliDir, {
+      name: 'cli',
+      version: '1.0.0',
+      optionalDependencies: { 'cli-linux-x64': '1.0.0', 'cli-darwin-arm64': '1.0.0' },
+    })
+    writePkg(anotherDir, { name: 'another', version: '2.3.4-commit-abc1234' })
+    const linuxPkgPath = writePkg(linuxDir, { name: 'cli-linux-x64', version: '1.0.0' })
+    const darwinPkgPath = writePkg(darwinDir, { name: 'cli-darwin-arm64', version: '1.0.0' })
+
+    const extras = resolveExtraPackages([linuxDir, darwinDir])
+    const allPackages = [
+      { packageName: 'cli', packageRootDir: cliDir },
+      { packageName: 'another', packageRootDir: anotherDir },
+    ]
+    const toPublish = updateExtraPackagesForCommitRelease(
+      extras,
+      [{ packageName: 'another', packageRootDir: anotherDir, versionOld: '2.3.4', versionNew: '2.3.4-commit-abc1234' }],
+      allPackages,
+    )
+
+    expect(toPublish).toEqual([])
+    expect(JSON.parse(fs.readFileSync(linuxPkgPath, 'utf8')).version).toBe('1.0.0')
+    expect(JSON.parse(fs.readFileSync(darwinPkgPath, 'utf8')).version).toBe('1.0.0')
+  })
+
+  it('throws before mutating any manifest when a staged extra or pin version mismatches', () => {
+    const root = makeTempDir()
+    const mainDir = path.join(root, 'main')
+    const linuxDir = path.join(root, 'npm-dist/cli-linux-x64')
+    const darwinDir = path.join(root, 'npm-dist/cli-darwin-arm64')
+    const unlistedDir = path.join(root, 'npm-dist/unlisted-extra')
+
+    const mainPkgPath = writePkg(mainDir, {
+      name: 'cli',
+      version: '1.0.0-commit-abc1234',
+      optionalDependencies: {
+        'cli-linux-x64': '1.0.0',
+        'cli-darwin-arm64': '1.0.0',
+      },
+    })
+    writePkg(linuxDir, { name: 'cli-linux-x64', version: '0.9.9' })
+    const darwinPkgPath = writePkg(darwinDir, { name: 'cli-darwin-arm64', version: '1.0.0' })
+    writePkg(unlistedDir, { name: 'unlisted-extra', version: '0.9.9' })
+
+    const mainRelease = {
+      packageName: 'cli',
+      packageRootDir: mainDir,
+      versionOld: '1.0.0',
+      versionNew: '1.0.0-commit-abc1234',
+    }
+    expect(() =>
+      updateExtraPackagesForCommitRelease(resolveExtraPackages([darwinDir, linuxDir]), [mainRelease]),
+    ).toThrow(/Extra package cli-linux-x64 has version 0\.9\.9, expected 1\.0\.0 \(matching cli\)/)
+    // Nothing was mutated on disk before the error
+    expect(JSON.parse(fs.readFileSync(darwinPkgPath, 'utf8')).version).toBe('1.0.0')
+    expect(JSON.parse(fs.readFileSync(mainPkgPath, 'utf8')).optionalDependencies['cli-darwin-arm64']).toBe('1.0.0')
+
+    expect(() => updateExtraPackagesForCommitRelease(resolveExtraPackages([unlistedDir]), [mainRelease])).toThrow(
+      /Extra package unlisted-extra has version 0\.9\.9, expected 1\.0\.0/,
+    )
   })
 })
 
