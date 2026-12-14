@@ -31,6 +31,7 @@ describe('getCompanionPlatformPackages()', () => {
       optionalDependencies: {
         '@scope/cli-win32-x64-msvc': '1.2.3',
         '@scope/cli-darwin-arm64': '1.2.3',
+        '@esbuild/darwin-arm64': '1.2.3',
         '@scope/cli-linux-x64-gnu': '1.2.3',
         '@scope/cli-linux-x64-musl': '1.2.3',
         '@scope/cli-linux-arm-eabihf': '1.2.3',
@@ -39,6 +40,7 @@ describe('getCompanionPlatformPackages()', () => {
       },
     })
     expect(getCompanionPlatformPackages([pkg])).toEqual([
+      '@esbuild/darwin-arm64',
       '@scope/cli-darwin-arm64',
       '@scope/cli-linux-arm-eabihf',
       '@scope/cli-linux-x64-gnu',

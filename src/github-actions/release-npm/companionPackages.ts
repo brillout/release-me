@@ -2,9 +2,9 @@ export { getCompanionPlatformPackages }
 
 import { getPackageJson, type ReleaseMePackage } from '../../releaseMe.ts'
 
-// Standard Node <os>-<cpu>[-<abi>] platform binary package suffix (e.g. `@scope/pkg-linux-x64-gnu`, `pkg-darwin-arm64`)
+// Standard Node <os>-<cpu>[-<abi>] platform binary package suffix (e.g. `@scope/pkg-linux-x64-gnu`, `@esbuild/darwin-arm64`)
 const PLATFORM_PACKAGE_SUFFIX =
-  /-(linux|darwin|win32|freebsd|openbsd|sunos|android)-(x64|arm64|arm|ia32|ppc64|s390x|riscv64)(?:-(gnu|musl|msvc|eabihf))?$/
+  /(?:\/|-)(linux|darwin|win32|freebsd|openbsd|sunos|android)-(x64|arm64|arm|ia32|ppc64|s390x|riscv64)(?:-(gnu|musl|msvc|eabihf))?$/
 
 /**
  * Companion platform binary packages listed in `optionalDependencies` of `packages` with the exact same version as the

@@ -197,10 +197,12 @@ publish:
   needs: build
   runs-on: ubuntu-latest
   permissions:
-    contents: read
+    contents: write
     id-token: write
   steps:
     - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
     - uses: actions/setup-node@v7
       with:
         node-version: lts/*
@@ -211,9 +213,12 @@ publish:
       env:
         RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         COMMIT_RELEASE__PACKAGE_NAME: ''
+    - run: pnpm exec release-me generate-github-releases
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
 ```
 
-- `@brillout/release-me` automatically discovers a single custom `.github/workflows/*.{yml,yaml}` file that runs `pnpm exec release-me workflow-release-npm`, and `init` leaves it untouched.
+- `@brillout/release-me` automatically discovers a single custom `.github/workflows/*.{yml,yaml}` file that runs `pnpm exec release-me workflow-release-npm` and/or `pnpm exec release-me generate-github-releases`, and `init` leaves it untouched.
 - `--extra-packages <dirs...>` publishes staged companion packages (such as platform binary packages) before the main package(s), validating their version on stable releases and bumping them alongside exact-version `optionalDependencies` on commit releases.
 - `$ pnpm exec release-me npm-connection` (and `init`) automatically connects exact-version platform `optionalDependencies` packages (e.g. `my-pkg-linux-x64`, `@scope/my-pkg-darwin-arm64`) to your custom workflow alongside the main package.
 

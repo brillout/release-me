@@ -9,7 +9,12 @@ import pc from '@brillout/picocolors'
 import { getPackages, getPackagesToSync } from '../sync-github-releases/packages.ts'
 import { syncPackage, type SyncContext } from '../sync-github-releases/sync-package.ts'
 import { createReleasesClientFromEnv, getGitHubToken, getPushedFiles, getRepo } from '../utils/github-env.ts'
-import { isWorkflowFileUpToDate, releaseGitHubWorkflowFile } from '../../workflowFiles.ts'
+import {
+  getGitHubReleaseWorkflow,
+  isWorkflowFileUpToDate,
+  releaseGitHubWorkflowFile,
+  type WorkflowFileRef,
+} from '../../workflowFiles.ts'
 import { generateGithubReleasesCommand } from '../../commands.ts'
 import { fail } from '../../utils/fail.ts'
 import { getRunWorkflowCta, getWorkflowLink } from '../../utils/workflowLink.ts'
@@ -26,7 +31,12 @@ async function generateGithubReleases({
   // The paths of the CHANGELOG.md files (read from disk, and passed to git) are relative to the repository root
   process.chdir(monorepoRootDir)
   // E.g. after upgrading release-me without re-running `$ pnpm exec release-me init`
-  if (process.env.GITHUB_ACTIONS && !isWorkflowFileUpToDate(monorepoRootDir, releaseGitHubWorkflowFile)) {
+  const githubWorkflow = getGitHubReleaseWorkflow(monorepoRootDir)
+  if (
+    process.env.GITHUB_ACTIONS &&
+    (!githubWorkflow ||
+      (githubWorkflow.isManaged && !isWorkflowFileUpToDate(monorepoRootDir, releaseGitHubWorkflowFile)))
+  ) {
     fail(releaseGitHubWorkflowFile.outdated)
   }
 
@@ -38,13 +48,10 @@ async function generateGithubReleases({
   }
 
   // Locally, without token: the GitHub Action can sync instead
-  if (
-    !dryRun &&
-    !process.env.GITHUB_ACTIONS &&
-    isWorkflowFileUpToDate(monorepoRootDir, releaseGitHubWorkflowFile) &&
-    !(await getGitHubToken())
-  ) {
-    await logRunWorkflow(packageArgs)
+  const canUseWorkflow =
+    githubWorkflow && (!githubWorkflow.isManaged || isWorkflowFileUpToDate(monorepoRootDir, releaseGitHubWorkflowFile))
+  if (!dryRun && !process.env.GITHUB_ACTIONS && canUseWorkflow && !(await getGitHubToken())) {
+    await logRunWorkflow(packageArgs, githubWorkflow)
     return
   }
 
@@ -82,9 +89,9 @@ function warnSkipped(skippedReleaseTags: string[]): void {
   )
 }
 
-async function logRunWorkflow(packageArgs: string[]) {
-  const { fileName, filePath } = releaseGitHubWorkflowFile
-  const runWorkflow = getRunWorkflowCta(getWorkflowLink(releaseGitHubWorkflowFile, await getRepo()))
+async function logRunWorkflow(packageArgs: string[], workflowFile: WorkflowFileRef = releaseGitHubWorkflowFile) {
+  const { fileName, filePath } = workflowFile
+  const runWorkflow = getRunWorkflowCta(getWorkflowLink(workflowFile, await getRepo()))
   console.log(
     `The environment variable ${pc.bold('GITHUB_TOKEN')} isn't set and the GitHub CLI ${pc.cyan(
       'gh',

@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import {
+  getGitHubReleaseWorkflow,
   getNpmReleaseWorkflow,
   getWorkflowFilesToInit,
   publishesViaGitHubAction,
@@ -61,6 +62,19 @@ describe('getWorkflowFilesToInit()', () => {
       skipped: [],
     })
     expect(getFileNames(dir, { npm: true }, false)).toEqual({ toInit: ['release-npm.yml'], skipped: [] })
+  })
+  it('skips both release-npm.yml and release-github.yml when a single custom release.yml runs both commands', () => {
+    const dir = createRepo({
+      'release.yml':
+        'run: pnpm exec release-me workflow-release-npm\nrun: pnpm exec release-me generate-github-releases\n',
+    })
+    expect(getFileNames(dir, {}, false)).toEqual({ toInit: [], skipped: [] })
+    expect(getFileNames(dir, {}, true)).toEqual({ toInit: ['release-lint.yml'], skipped: [] })
+    expect(getGitHubReleaseWorkflow(dir)).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
   })
 })
 

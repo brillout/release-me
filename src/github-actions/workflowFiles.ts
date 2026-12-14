@@ -1,3 +1,4 @@
+export { getGitHubReleaseWorkflow }
 export { getNpmReleaseWorkflow }
 export { getWorkflowFilesToInit }
 export { isWorkflowFileUpToDate }
@@ -80,14 +81,14 @@ type WorkflowFileRef = Pick<WorkflowFile, 'fileName' | 'filePath'>
 type NpmReleaseWorkflow = WorkflowFileRef & { isManaged: boolean }
 
 /**
- * The GitHub Action that publishes to npm: `.github/workflows/release-npm.yml` (managed by `release-me init`), or a
- * single custom `.github/workflows/*.{yml,yaml}` workflow that runs `pnpm exec release-me workflow-release-npm`.
+ * The GitHub Action that runs `workflowFile.command`: its managed default file, or a single custom
+ * `.github/workflows/*.{yml,yaml}` workflow containing that command.
  */
-function getNpmReleaseWorkflow(monorepoRootDir: string): NpmReleaseWorkflow | null {
-  if (isReleaseMeWorkflowFile(readWorkflowFile(monorepoRootDir, releaseNpmWorkflowFile), releaseNpmWorkflowFile)) {
+function getResolvedWorkflow(monorepoRootDir: string, workflowFile: WorkflowFile): NpmReleaseWorkflow | null {
+  if (isReleaseMeWorkflowFile(readWorkflowFile(monorepoRootDir, workflowFile), workflowFile)) {
     return {
-      fileName: releaseNpmWorkflowFile.fileName,
-      filePath: releaseNpmWorkflowFile.filePath,
+      fileName: workflowFile.fileName,
+      filePath: workflowFile.filePath,
       isManaged: true,
     }
   }
@@ -101,16 +102,32 @@ function getNpmReleaseWorkflow(monorepoRootDir: string): NpmReleaseWorkflow | nu
   const matches = fileNames
     .filter((fileName) => fileName.endsWith('.yml') || fileName.endsWith('.yaml'))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .filter((fileName) => isReleaseMeWorkflowFile(readFile(path.join(workflowsDir, fileName)), releaseNpmWorkflowFile))
+    .filter((fileName) => isReleaseMeWorkflowFile(readFile(path.join(workflowsDir, fileName)), workflowFile))
   if (matches.length > 1) {
     const filePaths = matches.map((fileName) => getWorkflowFilePath(fileName)).join(', ')
     throw new Error(
-      pc.red(pc.bold(`Multiple GitHub Actions run ${releaseNpmWorkflowFile.command}: ${filePaths}. Keep only one.`)),
+      pc.red(pc.bold(`Multiple GitHub Actions run ${workflowFile.command}: ${filePaths}. Keep only one.`)),
     )
   }
   const [fileName] = matches
   if (!fileName) return null
   return { fileName, filePath: getWorkflowFilePath(fileName), isManaged: false }
+}
+
+/**
+ * The GitHub Action that publishes to npm: `.github/workflows/release-npm.yml` (managed by `release-me init`), or a
+ * single custom `.github/workflows/*.{yml,yaml}` workflow that runs `pnpm exec release-me workflow-release-npm`.
+ */
+function getNpmReleaseWorkflow(monorepoRootDir: string): NpmReleaseWorkflow | null {
+  return getResolvedWorkflow(monorepoRootDir, releaseNpmWorkflowFile)
+}
+
+/**
+ * The GitHub Action that syncs GitHub Releases: `.github/workflows/release-github.yml` (managed by `release-me init`),
+ * or a single custom `.github/workflows/*.{yml,yaml}` workflow that runs `pnpm exec release-me generate-github-releases`.
+ */
+function getGitHubReleaseWorkflow(monorepoRootDir: string): NpmReleaseWorkflow | null {
+  return getResolvedWorkflow(monorepoRootDir, releaseGitHubWorkflowFile)
 }
 
 /** Whether the repository publishes to npm via a GitHub Action (instead of locally) */
@@ -241,9 +258,13 @@ function getWorkflowFilesToInit(
   }
   if (workflowFilesSetUp.length > 0) return { workflowFilesToInit: workflowFilesSetUp, skipped: [] }
   const hasCustomNpmWorkflow = getNpmReleaseWorkflow(monorepoRootDir)?.isManaged === false
+  const hasCustomGitHubWorkflow = getGitHubReleaseWorkflow(monorepoRootDir)?.isManaged === false
   return {
     workflowFilesToInit: workflowFiles.filter(
-      (w) => !isSkipped(w) && !(hasCustomNpmWorkflow && w === releaseNpmWorkflowFile),
+      (w) =>
+        !isSkipped(w) &&
+        !(hasCustomNpmWorkflow && w === releaseNpmWorkflowFile) &&
+        !(hasCustomGitHubWorkflow && w === releaseGitHubWorkflowFile),
     ),
     skipped: [],
   }
