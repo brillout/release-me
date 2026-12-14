@@ -1,3 +1,12 @@
+## [0.5.19](https://github.com/brillout/release-me/compare/v0.5.18...v0.5.19) (2026-12-14)
+
+
+### Bug Fixes
+
+* clearer release lint error for a title without scope that modifies several packages ([#62](https://github.com/brillout/release-me/issues/62)) ([324f19b](https://github.com/brillout/release-me/commit/324f19b330add68ba43176aebbd2f0d7fd5417d5))
+
+
+
 ## [0.5.18](https://github.com/brillout/release-me/compare/v0.5.17...v0.5.18) (2026-12-14)
 
 
