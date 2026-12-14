@@ -1,14 +1,19 @@
 export { workflowReleaseNpm }
 export { pack }
+export { packAndValidate }
+export type { ExpectedPackedPackage }
+export type { PackedManifest }
 
 // `$ pnpm exec release-me workflow-release-npm`, run by the GitHub Action (see ../../workflowFiles.ts), builds the released packages and publishes them to npm.
 
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import * as zlib from 'node:zlib'
 import { execFileSync } from 'node:child_process'
 import execa from 'execa'
 import pc from '@brillout/picocolors'
+import * as semver from 'semver'
 import { formatHint, highlightCommand, logTitle, run } from '../../../utils.ts'
 import { npmConnectionCommand } from '../../commands.ts'
 import { fail } from '../../utils/fail.ts'
@@ -62,7 +67,7 @@ async function workflowReleaseNpm(options?: { extraPackages?: string[] }) {
   const filesMonorepo = await getFilesInsideDir(monorepoRootDir)
   const packages = getReleaseMePackages(filesMonorepo)
   const extraPackages = runExtraPrep(() => resolveExtraPackages(options?.extraPackages ?? []))
-  const { toPublish, extrasToPublish } = isCommitRelease
+  const { toPublish, extrasToPublish, expectedBatch } = isCommitRelease
     ? await prepareCommitRelease(packages, selectedPackage, extraPackages)
     : prepareStableRelease(packages, releaseTag, extraPackages)
   // Also the workspace packages they depend on, first: this fresh checkout has no build output yet
@@ -79,11 +84,44 @@ async function workflowReleaseNpm(options?: { extraPackages?: string[] }) {
     }
   }
   const published: string[] = []
-  // Publish staged extra packages (e.g. platform binary packages) before the main package(s) that depend on them
-  for (const pkg of [...extrasToPublish, ...toPublish]) {
-    published.push(await publish(pkg, isCommitRelease, npmWorkflow))
+  if (extrasToPublish.length > 0) {
+    // Pack and validate every unpublished archive before publishing any, catching build or prepack manifest rewrites
+    const preparedBatch = await packAndValidateBatch(expectedBatch)
+    for (const { expected, tarball, publishTag } of preparedBatch) {
+      published.push(
+        await publish(expected, isCommitRelease, npmWorkflow, {
+          version: expected.version,
+          tarball,
+          publishTag,
+        }),
+      )
+    }
+  } else {
+    for (const pkg of toPublish) {
+      published.push(await publish(pkg, isCommitRelease, npmWorkflow))
+    }
   }
   writeSummary(published, isCommitRelease)
+}
+
+type ExpectedPackedPackage = {
+  packageName: string
+  packageRootDir: string
+  version: string
+  expectedOptionalDeps?: Record<string, string>
+}
+
+type PackedManifest = {
+  name?: string
+  version?: string
+  optionalDependencies?: Record<string, string>
+  publishConfig?: { tag?: string }
+}
+
+type PreparedRelease = {
+  toPublish: ReleaseMePackage[]
+  extrasToPublish: ExtraPackage[]
+  expectedBatch: ExpectedPackedPackage[]
 }
 
 function runExtraPrep<T>(fn: () => T): T {
@@ -98,12 +136,31 @@ function prepareStableRelease(
   packages: ReleaseMePackage[],
   releaseTag: string,
   extraPackages: ExtraPackage[],
-): { toPublish: ReleaseMePackage[]; extrasToPublish: ExtraPackage[] } {
+): PreparedRelease {
   const tagged = getTaggedPackage(releaseTag, packages)
   assertExtraPackagesDistinct(extraPackages, packages)
-  const taggedVersion = getPackageJson(tagged.packageRootDir).packageJson.version!
+  const taggedPkgJson = getPackageJson(tagged.packageRootDir).packageJson
+  const taggedVersion = taggedPkgJson.version!
   runExtraPrep(() => validateExtraPackageVersions(extraPackages, taggedVersion, releaseTag, tagged, packages))
-  return { toPublish: [tagged], extrasToPublish: extraPackages }
+  const expectedOptionalDeps: Record<string, string> = {}
+  for (const extra of extraPackages) {
+    const depVersion = taggedPkgJson.optionalDependencies?.[extra.packageName]
+    if (depVersion && semver.valid(depVersion)) expectedOptionalDeps[extra.packageName] = taggedVersion
+  }
+  const expectedBatch: ExpectedPackedPackage[] = [
+    ...extraPackages.map((extra) => ({
+      packageName: extra.packageName,
+      packageRootDir: extra.packageRootDir,
+      version: taggedVersion,
+    })),
+    {
+      packageName: tagged.packageName,
+      packageRootDir: tagged.packageRootDir,
+      version: taggedVersion,
+      expectedOptionalDeps,
+    },
+  ]
+  return { toPublish: [tagged], extrasToPublish: extraPackages, expectedBatch }
 }
 
 function assertExtraPackagesDistinct(extraPackages: ExtraPackage[], mainPackages: ReleaseMePackage[]) {
@@ -160,7 +217,7 @@ async function prepareCommitRelease(
   packages: ReleaseMePackage[],
   packageName: string,
   extraPackages: ExtraPackage[],
-): Promise<{ toPublish: ReleaseMePackage[]; extrasToPublish: ExtraPackage[] }> {
+): Promise<PreparedRelease> {
   const selected = packageName ? packages.filter((p) => p.packageName === packageName) : packages
   if (selected.length === 0) fail(`No package ${packageName} is released by release-me (packages: ${list(packages)}).`)
   assertExtraPackagesDistinct(extraPackages, packages)
@@ -178,7 +235,201 @@ async function prepareCommitRelease(
     updatePackageJsonVersion(packageRootDir, versionNew)
   }
   const extrasToPublish = applyExtraPackagesForCommitRelease(extraPlan)
-  return { toPublish: selected, extrasToPublish }
+  const expectedBatch: ExpectedPackedPackage[] = [
+    ...extrasToPublish.map((extra) => ({
+      packageName: extra.packageName,
+      packageRootDir: extra.packageRootDir,
+      version: extra.version,
+    })),
+    ...mainReleases.map((main) => {
+      const pins = extraPlan.mainPinUpdates.get(main)
+      return {
+        packageName: main.packageName,
+        packageRootDir: main.packageRootDir,
+        version: main.versionNew,
+        expectedOptionalDeps: pins ? Object.fromEntries(pins) : undefined,
+      }
+    }),
+  ]
+  return { toPublish: selected, extrasToPublish, expectedBatch }
+}
+
+async function packAndValidateBatch(
+  batch: ExpectedPackedPackage[],
+): Promise<{ expected: ExpectedPackedPackage; tarball: string | null; publishTag?: string }[]> {
+  const prepared: { expected: ExpectedPackedPackage; tarball: string | null; publishTag?: string }[] = []
+  for (const expected of batch) {
+    if (isPublished(expected.packageName, expected.version)) {
+      prepared.push({ expected, tarball: null })
+      continue
+    }
+    const tarball = await pack(expected.packageRootDir)
+    const manifest = await readPackedPackageJson(tarball).catch((err) =>
+      fail(err instanceof Error ? err.message : String(err)),
+    )
+    runExtraPrep(() => assertPackedManifestMatches(manifest, expected))
+    prepared.push({ expected, tarball, publishTag: manifest.publishConfig?.tag })
+  }
+  return prepared
+}
+
+/** Packs a package and validates its packed `package.json` identity and expected exact `optionalDependencies` pins. */
+async function packAndValidate(
+  expected: ExpectedPackedPackage,
+): Promise<{ tarball: string; manifest: PackedManifest }> {
+  const tarball = await pack(expected.packageRootDir)
+  const manifest = await readPackedPackageJson(tarball)
+  assertPackedManifestMatches(manifest, expected)
+  return { tarball, manifest }
+}
+
+function assertPackedManifestMatches(manifest: PackedManifest, expected: ExpectedPackedPackage): void {
+  if (manifest.name !== expected.packageName || manifest.version !== expected.version) {
+    throw new Error(
+      `Packed tarball for ${expected.packageName} contains ${manifest.name}@${manifest.version}, expected ${expected.packageName}@${expected.version}. Check build and prepack/prepublishOnly scripts so they don't overwrite package.json.`,
+    )
+  }
+  if (!expected.expectedOptionalDeps) return
+  for (const [depName, expectedDepVersion] of Object.entries(expected.expectedOptionalDeps)) {
+    const actualDepVersion = manifest.optionalDependencies?.[depName]
+    if (actualDepVersion !== expectedDepVersion) {
+      throw new Error(
+        `Packed tarball for ${expected.packageName}@${expected.version} pins optionalDependency ${depName} to ${
+          actualDepVersion ?? 'missing'
+        }, expected ${expectedDepVersion}. Check build and prepack/prepublishOnly scripts so they don't overwrite optionalDependencies.`,
+      )
+    }
+  }
+}
+
+const MAX_PACKED_PACKAGE_JSON_BYTES = 1024 * 1024
+
+// Stream-gunzip tar headers without buffering binary payloads; stops as soon as `package/package.json` is read.
+function readPackedPackageJson(tarballPath: string): Promise<PackedManifest> {
+  return new Promise((resolve, reject) => {
+    const fileStream = fs.createReadStream(tarballPath)
+    const gunzip = zlib.createGunzip()
+    let settled = false
+    const finish = (err: Error | null, manifest?: PackedManifest) => {
+      if (settled) return
+      settled = true
+      fileStream.unpipe(gunzip)
+      fileStream.destroy()
+      gunzip.destroy()
+      if (err) reject(err)
+      else resolve(manifest!)
+    }
+
+    const headerBuf = new Uint8Array(512)
+    let headerLen = 0
+    let mode: 'header' | 'skip' | 'capture' = 'header'
+    let remaining = 0
+    const captured: Uint8Array[] = []
+
+    const onError = (err: Error) => finish(err)
+    fileStream.on('error', onError)
+    gunzip.on('error', onError)
+
+    gunzip.on('data', (chunk: Buffer) => {
+      let offset = 0
+      while (offset < chunk.length && !settled) {
+        if (mode === 'skip') {
+          const n = Math.min(remaining, chunk.length - offset)
+          offset += n
+          remaining -= n
+          if (remaining === 0) mode = 'header'
+          continue
+        }
+        if (mode === 'capture') {
+          const n = Math.min(remaining, chunk.length - offset)
+          captured.push(new Uint8Array(chunk.subarray(offset, offset + n)))
+          offset += n
+          remaining -= n
+          if (remaining === 0) {
+            try {
+              finish(null, JSON.parse(Buffer.concat(captured).toString('utf8')) as PackedManifest)
+            } catch (err) {
+              finish(
+                new Error(
+                  `Invalid package/package.json in ${tarballPath}: ${err instanceof Error ? err.message : String(err)}`,
+                ),
+              )
+            }
+          }
+          continue
+        }
+        const n = Math.min(512 - headerLen, chunk.length - offset)
+        headerBuf.set(chunk.subarray(offset, offset + n), headerLen)
+        headerLen += n
+        offset += n
+        if (headerLen < 512) continue
+        headerLen = 0
+
+        if (headerBuf.every((b) => b === 0)) {
+          finish(new Error(`Packed tarball ${tarballPath} does not contain package/package.json.`))
+          return
+        }
+        const name = readTarString(headerBuf, 0, 100)
+        const prefix = readTarString(headerBuf, 345, 155)
+        const fullName = (prefix ? `${prefix}/${name}` : name).replace(/^\.\//, '')
+        const size = parseTarSize(headerBuf)
+        if (size === null || size < 0) {
+          finish(new Error(`Invalid tar entry size in ${tarballPath}.`))
+          return
+        }
+        const typeFlag = headerBuf[156]!
+        const isRegularFile = typeFlag === 0 || typeFlag === 0x30
+        if (isRegularFile && fullName === 'package/package.json') {
+          if (size > MAX_PACKED_PACKAGE_JSON_BYTES) {
+            finish(
+              new Error(
+                `Packed package/package.json in ${tarballPath} exceeds ${MAX_PACKED_PACKAGE_JSON_BYTES} bytes.`,
+              ),
+            )
+            return
+          }
+          if (size === 0) {
+            finish(new Error(`Packed package/package.json in ${tarballPath} is empty.`))
+            return
+          }
+          remaining = size
+          mode = 'capture'
+        } else {
+          const paddedSize = Math.ceil(size / 512) * 512
+          if (paddedSize > 0) {
+            remaining = paddedSize
+            mode = 'skip'
+          }
+        }
+      }
+    })
+
+    gunzip.on('end', () => {
+      finish(new Error(`Packed tarball ${tarballPath} does not contain package/package.json.`))
+    })
+
+    fileStream.pipe(gunzip)
+  })
+}
+
+const utf8Decoder = new TextDecoder()
+
+function readTarString(buf: Uint8Array, start: number, length: number): string {
+  const end = buf.indexOf(0, start)
+  const limit = end === -1 || end > start + length ? start + length : end
+  return utf8Decoder.decode(buf.subarray(start, limit))
+}
+
+function parseTarSize(header: Uint8Array): number | null {
+  if ((header[124]! & 0x80) !== 0) {
+    let size = 0
+    for (let i = 125; i < 136; i++) size = size * 256 + header[i]!
+    return size
+  }
+  const raw = readTarString(header, 124, 12).trim()
+  if (!raw) return 0
+  if (!/^[0-7]+$/.test(raw)) return null
+  return Number.parseInt(raw, 8)
 }
 
 /** @returns The published package, e.g. `vike@0.4.271` */
@@ -186,24 +437,32 @@ async function publish(
   { packageName, packageRootDir }: { packageName: string; packageRootDir: string },
   isCommitRelease: boolean,
   workflowFile: WorkflowFileRef,
+  prepacked?: { version: string; tarball: string | null; publishTag?: string },
 ): Promise<string> {
-  const { packageJson } = getPackageJson(packageRootDir)
-  const spec = `${packageName}@${packageJson.version}`
+  let version: string
+  let publishTag: string | undefined
+  let tarball: string | null
+  if (prepacked) {
+    version = prepacked.version
+    publishTag = prepacked.publishTag
+    tarball = prepacked.tarball
+  } else {
+    const { packageJson } = getPackageJson(packageRootDir)
+    version = packageJson.version!
+    publishTag = packageJson.publishConfig?.tag
+    tarball = null
+  }
+  const spec = `${packageName}@${version}`
   logTitle(`Publish ${spec}`)
-  if (isPublished(packageName, packageJson.version!)) {
+  if (prepacked ? tarball === null : isPublished(packageName, version)) {
     console.log(`${spec} is already published, skipping it.`)
     return spec
   }
-  const tarball = await pack(packageRootDir)
+  tarball ??= await pack(packageRootDir)
   if (!isCommitRelease) {
     // - npm requires an explicit tag for pre-release versions and for versions lower than the highest published version: use `latest`, as `$ pnpm publish` does (unless package.json#publishConfig.tag is set).
     // - Provenance (npm's default with trusted publishing): the workflow runs on the tag's commit (the pushed tag, or the tag selected in "Use workflow from").
-    await npmPublish(
-      packageName,
-      spec,
-      [tarball, ...(packageJson.publishConfig?.tag ? [] : ['--tag', 'latest'])],
-      workflowFile,
-    )
+    await npmPublish(packageName, spec, [tarball, ...(publishTag ? [] : ['--tag', 'latest'])], workflowFile)
   } else {
     // - `$ npm publish` always sets a dist-tag: use the dist-tag `commit` and remove it afterwards.
     // - No provenance: it would point to the commit the workflow run belongs to (the tip of the branch selected in "Use workflow from"), which isn't necessarily the released commit.
