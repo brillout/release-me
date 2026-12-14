@@ -106,6 +106,23 @@ describe('checkPrTitle()', () => {
       expect(check(title, monorepo, changedFiles).ok).toBe(false)
     }
   })
+  it('checks a title with the `!` of a breaking change', () => {
+    const changedFiles = ['packages/vike/a.ts', 'packages/vike-react/b.ts']
+    const { ok, message } = check('feat!: some feature', monorepo, changedFiles)
+    expect(ok).toBe(false)
+    expect(message).toContain('several packages (vike, vike-react)')
+    expect(message).toContain('e.g. "feat(vike)!: some feature"')
+    expect(message).toContain('separated by commas: "feat(vike,vike-react)!: some feature"')
+    const scoped = check('feat(vike,vike-react)!: some feature', monorepo, changedFiles)
+    expect(scoped.ok).toBe(true)
+    expect(scoped.message).toContain('CHANGELOG.md of vike, vike-react.')
+    expect(check('fix(vike)!: some fix', monorepo, ['packages/vike-react/b.ts']).message).toContain(
+      'e.g. "fix(vike-react)!: some fix"',
+    )
+    // CHANGELOG.md includes a breaking change whatever its type
+    expect(check('chore!: drop Node 18', monorepo, changedFiles).message).toContain('e.g. "chore(vike)!: drop Node 18"')
+    expect(check('chore: update deps', monorepo, changedFiles).ok).toBe(true)
+  })
   it('single package: passes a title without scope, whatever files it modifies', () => {
     const { ok, message } = check('fix: some fix', singlePackage, ['src/a.ts'])
     expect(ok).toBe(true)

@@ -138,6 +138,8 @@ fix: make someFunction() take an argument object
 BREAKING CHANGE: Replace `someFunction(someArg)` with `someFunction({ someArg })`.
 ```
 
+Or add `!` before the colon: `fix!: make someFunction() take an argument object` (or `fix(my-package)!:`). `CHANGELOG.md` then lists its subject as the breaking change.
+
 > [!NOTE]
 > When introducing a breaking change, we recommend respecting [semver](https://semver.org) — don't `$ pnpm exec release-me patch` but `$ pnpm exec release-me major` instead (or `$ pnpm exec release-me minor` if your package's version is `0.y.z`).
 
@@ -246,6 +248,8 @@ pnpm exec release-me init --lint
 The GitHub Action fails when:
 - `fix(some-package):` (or `feat(some-package):`, ...) doesn't match the PR's changes
 - `fix:` (or `feat:`, ...) while the PR affects multiple packages
+
+The same goes for breaking changes marked with `!`, e.g. `feat(some-package)!:`, whatever their type: `CHANGELOG.md` lists them all, even `chore!:`.
 
 > [!NOTE]
 > It's only meant for [monorepos](#monorepo).
