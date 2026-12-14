@@ -125,10 +125,16 @@ That's it.
 
 ## Conventional Commits
 
-Follow Conventional Commits ([conventionalcommits.org](https://www.conventionalcommits.org)) so that `CHANGELOG.md` lists all commits prefixed with:
+Follow Conventional Commits ([conventionalcommits.org](https://www.conventionalcommits.org)) for proper `CHANGELOG.md` generation.
+
+### Basics
+
+`CHANGELOG.md` lists all commits prefixed with:
 
 - `fix:` => improves existing functionality (e.g. bug fix)
 - `feat:` => adds new functionality
+
+### Breaking changes
 
 For breaking changes, append `BREAKING CHANGE:` to the commit message:
 
@@ -143,9 +149,6 @@ Or add `!` before the colon: `fix!: make someFunction() take an argument object`
 > [!NOTE]
 > When introducing a breaking change, we recommend respecting [semver](https://semver.org) — don't `$ pnpm exec release-me patch` but `$ pnpm exec release-me major` instead (or `$ pnpm exec release-me minor` if your package's version is `0.y.z`).
 
-> [!NOTE]
-> If the repository has only one package, `CHANGELOG.md` can live either at the repository root or inside the directory containing the package's `package.json` file. (You can move it: `@brillout/release-me` automatically finds it.)
-
 ### Monorepo
 
 Each package has its own `CHANGELOG.md`, e.g. `packages/my-package/CHANGELOG.md` lists the commits with:
@@ -155,6 +158,9 @@ Each package has its own `CHANGELOG.md`, e.g. `packages/my-package/CHANGELOG.md`
 
 > [!NOTE]
 > You can use [[GitHub Action] Release Lint](#github-action-release-lint) to ensure PR titles use the right scope.
+
+> [!NOTE]
+> If the repository has only one package, `CHANGELOG.md` can live either at the repository root or inside the directory containing the package's `package.json` file. (You can move it: `@brillout/release-me` automatically finds it.)
 
 <br/>
 
