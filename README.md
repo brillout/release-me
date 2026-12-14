@@ -193,34 +193,67 @@ pnpm exec release-me init --npm
 If your repository needs a custom release workflow (for example, `.github/workflows/release.yml` with a cross-compilation matrix for native binaries), call `pnpm exec release-me workflow-release-npm` from your publish job instead of using `.github/workflows/release-npm.yml`:
 
 ```yaml
-publish:
-  needs: build
-  runs-on: ubuntu-latest
-  permissions:
-    contents: write
-    id-token: write
-  steps:
-    - uses: actions/checkout@v7
-      with:
-        fetch-depth: 0
-    - uses: actions/setup-node@v7
-      with:
-        node-version: lts/*
-    - uses: pnpm/action-setup@v6
-    - run: pnpm install --ignore-scripts
-    - run: node scripts/prepare-npm.mjs --out npm-dist
-    - run: pnpm exec release-me workflow-release-npm --extra-packages npm-dist/my-pkg-*
-      env:
-        RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        COMMIT_RELEASE__PACKAGE_NAME: ''
-    - run: pnpm exec release-me generate-github-releases
-      env:
-        GITHUB_TOKEN: ${{ github.token }}
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      commit_release__commit_ref:
+        description: 'Commit ref to commit-release (leave empty to re-publish a tag)'
+      commit_release__package_name:
+        description: 'Package name to commit-release (default: all)'
+
+jobs:
+  build:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    # Build matrix jobs also check out `ref: ${{ inputs.commit_release__commit_ref }}`
+    # ...
+
+  publish:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit_release__commit_ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --ignore-scripts
+      - run: node scripts/prepare-npm.mjs --out npm-dist
+      - run: pnpm exec release-me workflow-release-npm --extra-packages npm-dist/my-pkg-*
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && !inputs.commit_release__commit_ref && github.ref_name || '' }}
+          COMMIT_RELEASE__PACKAGE_NAME: ${{ inputs.commit_release__package_name }}
+
+  sync_github_releases:
+    if: github.ref_type == 'branch' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --ignore-scripts
+      - run: pnpm exec release-me generate-github-releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 ```
 
 - `@brillout/release-me` automatically discovers a single custom `.github/workflows/*.{yml,yaml}` file that runs `pnpm exec release-me workflow-release-npm` and/or `pnpm exec release-me generate-github-releases`, and `init` leaves it untouched.
-- `--extra-packages <dirs...>` publishes staged companion packages (such as platform binary packages) before the main package(s), validating their version on stable releases and bumping them alongside exact-version `optionalDependencies` on commit releases.
-- `$ pnpm exec release-me npm-connection` (and `init`) automatically connects exact-version platform `optionalDependencies` packages (e.g. `my-pkg-linux-x64`, `@scope/my-pkg-darwin-arm64`) to your custom workflow alongside the main package.
+- `--extra-packages <dirs...>` publishes staged companion packages (such as platform binary packages) before the main package(s), keeping exact-version platform `optionalDependencies` in sync on stable releases, validating their versions before publishing, and bumping matching extras and pins on commit releases.
+- `$ pnpm exec release-me npm-connection` (and `init`) automatically connects exact-version platform `optionalDependencies` packages (e.g. `my-pkg-linux-x64`, `@scope/my-pkg-darwin-arm64`) to your custom workflow (respecting its job `environment:`, if any) alongside the main package.
 
 <br/>
 
