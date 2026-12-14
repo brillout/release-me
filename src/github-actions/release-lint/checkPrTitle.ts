@@ -43,14 +43,19 @@ function checkPrTitle(
     return { ok: true, message: `The title ${titleLabel} doesn't add a CHANGELOG.md entry.` }
   }
   const packageNames = packages.map(({ packageName }) => packageName)
-  // With a single package, its CHANGELOG.md includes the commits without scope, whatever files they modify
+  // With a single package, its CHANGELOG.md includes the commits without scope, whatever files they modify.
+  // With several, the packages the PR modifies, the one it modifies the most files of first: the PR is most likely
+  // about it, so the messages below suggest it.
   const packagesModified =
     packageNames.length === 1
       ? packageNames
       : packages
-          .filter(({ packageRootDirRelative }) =>
-            changedFiles.some((filePath) => isInside(filePath, packageRootDirRelative)),
-          )
+          .map(({ packageName, packageRootDirRelative }) => ({
+            packageName,
+            filesModified: changedFiles.filter((filePath) => isInside(filePath, packageRootDirRelative)).length,
+          }))
+          .filter(({ filesModified }) => filesModified > 0)
+          .sort((a, b) => b.filesModified - a.filesModified)
           .map(({ packageName }) => packageName)
   // The title with the given packages as scope, keeping the `!` of a breaking change
   const titleWithScope = (scopePackageNames: string[]) =>
@@ -103,15 +108,18 @@ function checkPrTitle(
   }
 
   if (packagesModified.length > 1) {
+    const mostModified = packagesModified[0]!
     return {
       ok: false,
-      message: `The PR modifies several packages (${formatList(
-        packagesModified,
-      )}), so the title ${titleLabel} adds an entry to the CHANGELOG.md of each. Add the name of the package the change is about as the title's scope, e.g. ${titleWithScope(
-        [packagesModified[0]!],
-      )}, or, if the change is about each of them, their names separated by commas: ${titleWithScope(
-        packagesModified,
-      )}.`,
+      // One title per line, to copy it
+      message: [
+        `The PR modifies several packages (${formatList(
+          packagesModified,
+        )}), so the title ${titleLabel} needs a scope naming the packages the change is about (for proper CHANGELOG.md generation).`,
+        'For example:',
+        `- ${titleWithScope([mostModified])} if the change is only about ${pc.cyan(mostModified)}`,
+        `- ${titleWithScope(packagesModified)} if the change is about each of them`,
+      ].join('\n'),
     }
   }
   if (packagesModified.length === 1) {
