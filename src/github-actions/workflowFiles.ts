@@ -8,6 +8,8 @@ export { releaseGitHubWorkflowFile }
 export { releaseNpmWorkflowFile }
 export { updateWorkflowFilesForCommitRelease }
 export { updateWorkflowFilesForStableRelease }
+export { workflowFileHasExtraPackages }
+export { workflowFileRunsNpmRelease }
 export { writeWorkflowFiles }
 export type { NpmReleaseWorkflow }
 export type { WorkflowFile }
@@ -126,6 +128,22 @@ function getResolvedWorkflow(monorepoRootDir: string, workflowFile: WorkflowFile
     isManaged: false,
     ...(environment ? { environment } : {}),
   }
+}
+
+/** Whether `workflowFile` itself invokes `pnpm exec release-me workflow-release-npm` */
+function workflowFileRunsNpmRelease(monorepoRootDir: string, workflowFile: WorkflowFileRef): boolean {
+  return isReleaseMeWorkflowFile(readFile(path.join(monorepoRootDir, workflowFile.filePath)), releaseNpmWorkflowFile)
+}
+
+/** Whether `workflowFile` invokes `pnpm exec release-me workflow-release-npm` with `--extra-packages` */
+function workflowFileHasExtraPackages(monorepoRootDir: string, workflowFile: WorkflowFileRef): boolean {
+  const matchingJobs = findMatchingJobs(
+    readFile(path.join(monorepoRootDir, workflowFile.filePath)),
+    releaseNpmWorkflowFile,
+  )
+  return matchingJobs.some((job) =>
+    job.runCommands.some((cmd) => runCommandHasFlag(cmd, releaseNpmWorkflowFile.command, '--extra-packages')),
+  )
 }
 
 /** Whether `workflowFile` declares a `workflow_dispatch` trigger under `on:` */
@@ -372,7 +390,9 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
   const jobs: ParsedJob[] = []
   const topLevelJob: ParsedJob = { runCommands: [] }
   let inJobsSection = false
+  let sawJobsSection = false
   let jobIndent: number | null = null
+  let jobPropIndent: number | null = null
   let currentJob: ParsedJob | null = null
   let inStepsIndent: number | null = null
   let inEnvironmentMappingIndent: number | null = null
@@ -398,74 +418,111 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
         const topKey = unquoteYamlScalar(topKeyMatch[1]!)
         if (topKey === 'jobs') {
           inJobsSection = true
+          sawJobsSection = true
           jobIndent = null
+          jobPropIndent = null
           currentJob = null
           i++
           continue
         }
-        if (topKey !== 'run') {
-          inJobsSection = false
-          jobIndent = null
-          currentJob = null
-          const block = readBlockScalar(lines, i, 0, topKeyMatch[2]!.trim())
-          i = block ? block.nextIndex : i + 1
+        if (topKey === 'run' && !sawJobsSection) {
+          const rest = topKeyMatch[2]!.trim()
+          const block = readBlockScalar(lines, i, 0, rest)
+          if (block) {
+            topLevelJob.runCommands.push(block.value)
+            i = block.nextIndex
+            continue
+          }
+          const { value, nextIndex } = readSingleOrMultilineScalar(lines, i, 0, rest)
+          topLevelJob.runCommands.push(value)
+          i = nextIndex
           continue
         }
+        inJobsSection = false
+        jobIndent = null
+        jobPropIndent = null
+        currentJob = null
+        const block = readBlockScalar(lines, i, 0, topKeyMatch[2]!.trim())
+        i = block ? block.nextIndex : i + 1
+        continue
       }
     }
 
-    if (inJobsSection && indent > 0) {
-      if (jobIndent === null) jobIndent = indent
-      if (indent === jobIndent) {
-        currentJob = { runCommands: [] }
-        jobs.push(currentJob)
-        inStepsIndent = null
-        inEnvironmentMappingIndent = null
-        skipNestedIndent = null
-        i++
+    if (!inJobsSection || indent === 0) {
+      i++
+      continue
+    }
+
+    if (jobIndent === null) jobIndent = indent
+    if (indent === jobIndent) {
+      currentJob = { runCommands: [] }
+      jobs.push(currentJob)
+      jobPropIndent = null
+      inStepsIndent = null
+      inEnvironmentMappingIndent = null
+      skipNestedIndent = null
+      i++
+      continue
+    }
+
+    if (!currentJob) {
+      i++
+      continue
+    }
+
+    if (inEnvironmentMappingIndent !== null && indent > inEnvironmentMappingIndent) {
+      const nameMatch = /^(?:name|'name'|"name")\s*:(.*)$/.exec(trimmed)
+      if (nameMatch) {
+        const rest = nameMatch[1]!.trim()
+        const block = readBlockScalar(lines, i, indent, rest)
+        const rawVal = block ? block.value : unquoteYamlScalar(rest)
+        currentJob.environment = parseEnvironmentValue(rawVal)
+        i = block ? block.nextIndex : i + 1
         continue
       }
-      if (currentJob && inEnvironmentMappingIndent !== null && indent > inEnvironmentMappingIndent) {
-        const nameMatch = /^(?:name|'name'|"name")\s*:(.*)$/.exec(trimmed)
-        if (nameMatch) {
-          const rest = nameMatch[1]!.trim()
-          const block = readBlockScalar(lines, i, indent, rest)
-          const rawVal = block ? block.value : unquoteYamlScalar(rest)
-          currentJob.environment = parseEnvironmentValue(rawVal)
-          i = block ? block.nextIndex : i + 1
+      i++
+      continue
+    }
+
+    if (inStepsIndent === null) {
+      if (jobPropIndent === null) jobPropIndent = indent
+      if (indent !== jobPropIndent) {
+        const nestedMatch = /^(?:-\s+)?(?:[A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
+        const block = nestedMatch ? readBlockScalar(lines, i, indent, nestedMatch[1]!.trim()) : null
+        i = block ? block.nextIndex : i + 1
+        continue
+      }
+      const jobPropMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
+      if (jobPropMatch) {
+        const prop = unquoteYamlScalar(jobPropMatch[1]!)
+        const rest = jobPropMatch[2]!.trim()
+        if (prop === 'steps') {
+          inStepsIndent = indent
+          i++
           continue
         }
-        i++
+        if (prop === 'environment') {
+          if (!rest) {
+            inEnvironmentMappingIndent = indent
+            i++
+            continue
+          }
+          const block = readBlockScalar(lines, i, indent, rest)
+          if (block) {
+            currentJob.environment = parseEnvironmentValue(block.value)
+            i = block.nextIndex
+            continue
+          }
+          currentJob.environment = parseEnvironmentField(rest)
+          i++
+          continue
+        }
+        const block = readBlockScalar(lines, i, indent, rest)
+        i = block ? block.nextIndex : i + 1
         continue
       }
-      if (currentJob && inStepsIndent === null && indent > jobIndent) {
-        const jobPropMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
-        if (jobPropMatch) {
-          const prop = unquoteYamlScalar(jobPropMatch[1]!)
-          const rest = jobPropMatch[2]!.trim()
-          if (prop === 'steps') {
-            inStepsIndent = indent
-            i++
-            continue
-          }
-          if (prop === 'environment') {
-            if (!rest) {
-              inEnvironmentMappingIndent = indent
-              i++
-              continue
-            }
-            const block = readBlockScalar(lines, i, indent, rest)
-            if (block) {
-              currentJob.environment = parseEnvironmentValue(block.value)
-              i = block.nextIndex
-              continue
-            }
-            currentJob.environment = parseEnvironmentField(rest)
-            i++
-            continue
-          }
-        }
-      }
+      i++
+      continue
     }
 
     if (skipNestedIndent !== null && indent > skipNestedIndent) {
@@ -478,6 +535,15 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     const seqPrefix = /^-\s+/.exec(trimmed)
     const keyIndent = seqPrefix ? indent + seqPrefix[0].length : indent
     const afterDash = seqPrefix ? trimmed.slice(seqPrefix[0].length) : trimmed
+
+    if (afterDash.startsWith('{')) {
+      const { value, nextIndex } = readFlowMapping(lines, i, afterDash)
+      const flowRun = extractRunFromFlowMapping(value)
+      if (flowRun !== null) currentJob.runCommands.push(flowRun)
+      i = nextIndex
+      continue
+    }
+
     const keyMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(afterDash)
     if (!keyMatch) {
       i++
@@ -486,7 +552,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     const key = unquoteYamlScalar(keyMatch[1]!)
     const rest = keyMatch[2]!.trim()
 
-    if (inStepsIndent !== null && (key === 'with' || key === 'env')) {
+    if (key === 'with' || key === 'env') {
       skipNestedIndent = keyIndent
       i++
       continue
@@ -494,14 +560,14 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
 
     const block = readBlockScalar(lines, i, keyIndent, rest)
     if (block) {
-      if (key === 'run') (currentJob ?? topLevelJob).runCommands.push(block.value)
+      if (key === 'run') currentJob.runCommands.push(block.value)
       i = block.nextIndex
       continue
     }
 
     if (key === 'run') {
       const { value, nextIndex } = readSingleOrMultilineScalar(lines, i, keyIndent, rest)
-      ;(currentJob ?? topLevelJob).runCommands.push(value)
+      currentJob.runCommands.push(value)
       i = nextIndex
       continue
     }
@@ -509,8 +575,117 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     i++
   }
 
-  if (topLevelJob.runCommands.length > 0) jobs.push(topLevelJob)
+  if (!sawJobsSection && topLevelJob.runCommands.length > 0) jobs.push(topLevelJob)
   return jobs
+}
+
+function readFlowMapping(lines: string[], startIndex: number, initial: string): { value: string; nextIndex: number } {
+  let collected = initial
+  let j = startIndex
+  while (j < lines.length) {
+    let depth = 0
+    let inSingle = false
+    let inDouble = false
+    let closed = false
+    for (let k = 0; k < collected.length; k++) {
+      const ch = collected[k]
+      if (inSingle) {
+        if (ch === "'") {
+          if (collected[k + 1] === "'") k++
+          else inSingle = false
+        }
+      } else if (inDouble) {
+        if (ch === '\\') k++
+        else if (ch === '"') inDouble = false
+      } else if (ch === "'") {
+        inSingle = true
+      } else if (ch === '"') {
+        inDouble = true
+      } else if (ch === '{') {
+        depth++
+      } else if (ch === '}') {
+        if (--depth === 0) {
+          closed = true
+          break
+        }
+      }
+    }
+    if (closed) return { value: collected, nextIndex: j + 1 }
+    j++
+    if (j < lines.length) collected += ' ' + stripYamlComment(lines[j]!).trim()
+  }
+  return { value: collected, nextIndex: j }
+}
+
+function extractRunFromFlowMapping(mapping: string): string | null {
+  const inner = mapping.trim()
+  if (!inner.startsWith('{') || !inner.endsWith('}')) return null
+  const body = inner.slice(1, -1)
+  let i = 0
+  while (i < body.length) {
+    while (i < body.length && /[\s,]/.test(body[i]!)) i++
+    if (i >= body.length) break
+    const keyStart = i
+    let inSingle = false
+    let inDouble = false
+    while (i < body.length) {
+      const ch = body[i]!
+      if (inSingle) {
+        if (ch === "'") {
+          if (body[i + 1] === "'") i++
+          else inSingle = false
+        }
+      } else if (inDouble) {
+        if (ch === '\\') i++
+        else if (ch === '"') inDouble = false
+      } else if (ch === "'") {
+        inSingle = true
+      } else if (ch === '"') {
+        inDouble = true
+      } else if (ch === ':') {
+        break
+      }
+      i++
+    }
+    if (i >= body.length) break
+    const key = unquoteYamlScalar(body.slice(keyStart, i))
+    i++ // skip ':'
+    while (i < body.length && /\s/.test(body[i]!)) i++
+    const valStart = i
+    let braceDepth = 0
+    let bracketDepth = 0
+    inSingle = false
+    inDouble = false
+    while (i < body.length) {
+      const ch = body[i]!
+      if (inSingle) {
+        if (ch === "'") {
+          if (body[i + 1] === "'") i++
+          else inSingle = false
+        }
+      } else if (inDouble) {
+        if (ch === '\\') i++
+        else if (ch === '"') inDouble = false
+      } else if (ch === "'") {
+        inSingle = true
+      } else if (ch === '"') {
+        inDouble = true
+      } else if (ch === '{') {
+        braceDepth++
+      } else if (ch === '}') {
+        braceDepth--
+      } else if (ch === '[') {
+        bracketDepth++
+      } else if (ch === ']') {
+        bracketDepth--
+      } else if (ch === ',' && braceDepth === 0 && bracketDepth === 0) {
+        break
+      }
+      i++
+    }
+    if (key === 'run') return unquoteYamlScalar(body.slice(valStart, i))
+  }
+  return null
 }
 
 function readSingleOrMultilineScalar(
@@ -612,6 +787,17 @@ function parseEnvironmentValue(raw: string): string | 'dynamic' | undefined {
 }
 
 function runCommandMatches(script: string, command: string): boolean {
+  return getMatchingCommandTokens(script, command).length > 0
+}
+
+function runCommandHasFlag(script: string, command: string, flag: string): boolean {
+  return getMatchingCommandTokens(script, command).some((tokens) =>
+    tokens.some((token) => token === flag || token.startsWith(`${flag}=`)),
+  )
+}
+
+function getMatchingCommandTokens(script: string, command: string): string[][] {
+  const expected = command.split(' ')
   const logicalLines: string[] = []
   let current = ''
   for (const rawLine of script.split('\n')) {
@@ -625,7 +811,101 @@ function runCommandMatches(script: string, command: string): boolean {
     }
   }
   if (current) logicalLines.push(current)
-  return logicalLines.some((line) => line.replace(/[ \t]+/g, ' ').includes(command))
+  const matches: string[][] = []
+  for (const line of logicalLines) {
+    for (const segment of splitShellCommands(line)) {
+      const tokens = tokenizeShellSegment(segment)
+      let start = 0
+      while (start < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[start]!)) start++
+      const cmdTokens = tokens.slice(start)
+      if (cmdTokens.length >= expected.length && expected.every((tok, idx) => cmdTokens[idx] === tok)) {
+        matches.push(cmdTokens)
+      }
+    }
+  }
+  return matches
+}
+
+function splitShellCommands(line: string): string[] {
+  const segments: string[] = []
+  let current = ''
+  let inSingle = false
+  let inDouble = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!
+    if (inSingle) {
+      if (ch === "'") inSingle = false
+      current += ch
+    } else if (inDouble) {
+      if (ch === '\\' && i + 1 < line.length) {
+        current += ch + line[i + 1]!
+        i++
+      } else {
+        if (ch === '"') inDouble = false
+        current += ch
+      }
+    } else if (ch === "'") {
+      inSingle = true
+      current += ch
+    } else if (ch === '"') {
+      inDouble = true
+      current += ch
+    } else if (ch === '\\' && i + 1 < line.length) {
+      current += ch + line[i + 1]!
+      i++
+    } else if (ch === ';' || ch === '|' || (ch === '&' && line[i + 1] === '&')) {
+      if (current.trim()) segments.push(current)
+      current = ''
+      if ((ch === '&' && line[i + 1] === '&') || (ch === '|' && line[i + 1] === '|')) i++
+    } else {
+      current += ch
+    }
+  }
+  if (current.trim()) segments.push(current)
+  return segments
+}
+
+function tokenizeShellSegment(segment: string): string[] {
+  const tokens: string[] = []
+  let current = ''
+  let hasToken = false
+  let inSingle = false
+  let inDouble = false
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i]!
+    if (inSingle) {
+      if (ch === "'") inSingle = false
+      else current += ch
+    } else if (inDouble) {
+      if (ch === '\\' && i + 1 < segment.length) {
+        current += segment[++i]!
+      } else if (ch === '"') {
+        inDouble = false
+      } else {
+        current += ch
+      }
+    } else if (ch === "'") {
+      inSingle = true
+      hasToken = true
+    } else if (ch === '"') {
+      inDouble = true
+      hasToken = true
+    } else if (ch === '\\' && i + 1 < segment.length) {
+      current += segment[++i]!
+      hasToken = true
+    } else if (/\s/.test(ch)) {
+      if (hasToken) {
+        tokens.push(current)
+        current = ''
+        hasToken = false
+      }
+    } else {
+      current += ch
+      hasToken = true
+    }
+  }
+  if (hasToken) tokens.push(current)
+  return tokens
 }
 
 function workflowHasDispatch(content: string): boolean {

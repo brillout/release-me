@@ -46,6 +46,7 @@ import {
   getNpmReleaseWorkflow,
   updateWorkflowFilesForCommitRelease,
   updateWorkflowFilesForStableRelease,
+  workflowFileHasExtraPackages,
   type NpmReleaseWorkflow,
 } from './github-actions/workflowFiles.ts'
 import { DEFAULT_BRANCH } from './github-actions/utils/git.ts'
@@ -145,12 +146,14 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
   updatePackageJsonVersion(packageRootDir, versionNew)
 
   await updateDependencies(packageName, versionNew, versionOld, filesMonorepo)
-  updateCompanionOptionalDependencies(
-    packageRootDir,
-    versionOld,
-    versionNew,
-    new Set(monorepoInfo.monorepoPackages.map(({ packageName }) => packageName)),
-  )
+  if (npmWorkflow && !npmWorkflow.isManaged && workflowFileHasExtraPackages(monorepoRootDir, npmWorkflow)) {
+    updateCompanionOptionalDependencies(
+      packageRootDir,
+      versionOld,
+      versionNew,
+      new Set(monorepoInfo.monorepoPackages.map(({ packageName }) => packageName)),
+    )
+  }
 
   const gitTagPrefix = getGitTagPrefix(packageName, monorepoInfo.hasMultiplePackages)
 

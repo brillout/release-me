@@ -22,9 +22,11 @@ import { getNotOnNpmReason } from '../githubAction.ts'
 import { isMissingOnNpm } from '../npmRegistry.ts'
 import { getPackagesToBuild, type WorkspacePackage } from '../buildOrder.ts'
 import {
+  applyExtraPackagesForCommitRelease,
+  planExtraPackagesForCommitRelease,
   resolveExtraPackages,
-  updateExtraPackagesForCommitRelease,
   validateExtraPackageVersions,
+  type CommitReleaseExtraPlan,
   type ExtraPackage,
 } from '../extraPackages.ts'
 import {
@@ -73,10 +75,10 @@ async function workflowReleaseNpm(options?: { extraPackages?: string[] }) {
     ;({ toPublish, extrasToPublish } = await prepareCommitRelease(packages, selectedPackage, extraPackages))
   } else {
     const tagged = getTaggedPackage(releaseTag, packages)
-    assertExtraPackagesDistinct(extraPackages, [tagged])
+    assertExtraPackagesDistinct(extraPackages, packages)
     const taggedVersion = getPackageJson(tagged.packageRootDir).packageJson.version!
     try {
-      validateExtraPackageVersions(extraPackages, taggedVersion, releaseTag, tagged)
+      validateExtraPackageVersions(extraPackages, taggedVersion, releaseTag, tagged, packages)
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err))
     }
@@ -152,23 +154,26 @@ async function prepareCommitRelease(
 ): Promise<{ toPublish: ReleaseMePackage[]; extrasToPublish: ExtraPackage[] }> {
   const selected = packageName ? packages.filter((p) => p.packageName === packageName) : packages
   if (selected.length === 0) fail(`No package ${packageName} is released by release-me (packages: ${list(packages)}).`)
-  assertExtraPackagesDistinct(extraPackages, selected)
+  assertExtraPackagesDistinct(extraPackages, packages)
   const commitHash = await getCommitHash('HEAD')
-  const mainReleases: { packageName: string; packageRootDir: string; versionOld: string; versionNew: string }[] = []
-  // Set all versions first: builds include them (PROJECT_VERSION.ts), and `$ pnpm pack` uses them to replace `workspace:` dependency versions
-  for (const { packageName: selectedName, packageRootDir } of selected) {
+  const mainReleases = selected.map(({ packageName: selectedName, packageRootDir }) => {
     const versionOld = getPackageJson(packageRootDir).packageJson.version!
     const versionNew = getCommitReleaseVersion(versionOld, commitHash)
-    await updateVersionMacro(versionOld, versionNew, await getFilesInsideDir(packageRootDir))
-    updatePackageJsonVersion(packageRootDir, versionNew)
-    mainReleases.push({ packageName: selectedName, packageRootDir, versionOld, versionNew })
-  }
-  let extrasToPublish: ExtraPackage[]
+    return { packageName: selectedName, packageRootDir, versionOld, versionNew }
+  })
+  // Validate extra packages before mutating any wrapper package.json or PROJECT_VERSION.ts
+  let extraPlan: CommitReleaseExtraPlan
   try {
-    extrasToPublish = updateExtraPackagesForCommitRelease(extraPackages, mainReleases, packages)
+    extraPlan = planExtraPackagesForCommitRelease(extraPackages, mainReleases, packages)
   } catch (err) {
     fail(err instanceof Error ? err.message : String(err))
   }
+  // Set all versions first: builds include them (PROJECT_VERSION.ts), and `$ pnpm pack` uses them to replace `workspace:` dependency versions
+  for (const { packageRootDir, versionOld, versionNew } of mainReleases) {
+    await updateVersionMacro(versionOld, versionNew, await getFilesInsideDir(packageRootDir))
+    updatePackageJsonVersion(packageRootDir, versionNew)
+  }
+  const extrasToPublish = applyExtraPackagesForCommitRelease(extraPlan)
   return { toPublish: selected, extrasToPublish }
 }
 

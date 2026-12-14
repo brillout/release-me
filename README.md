@@ -196,7 +196,7 @@ If your repository needs a custom release workflow (for example, `.github/workfl
 on:
   push:
     branches: [main]
-    tags: ['v[0-9]*']
+    tags: ['v[0-9]*', '**@[0-9]*']
   workflow_dispatch:
     inputs:
       commit_release__commit_ref:
@@ -233,13 +233,14 @@ jobs:
           COMMIT_RELEASE__PACKAGE_NAME: ${{ inputs.commit_release__package_name }}
 
   sync_github_releases:
-    if: github.ref_type == 'branch' && github.ref_name == 'main'
+    if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == 'main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: main
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
@@ -252,7 +253,7 @@ jobs:
 ```
 
 - `@brillout/release-me` automatically discovers a single custom `.github/workflows/*.{yml,yaml}` file that runs `pnpm exec release-me workflow-release-npm` and/or `pnpm exec release-me generate-github-releases`, and `init` leaves it untouched.
-- `--extra-packages <dirs...>` publishes staged companion packages (such as platform binary packages) before the main package(s), keeping exact-version platform `optionalDependencies` in sync on stable releases, validating their versions before publishing, and bumping matching extras and pins on commit releases.
+- `--extra-packages <dirs...>` publishes staged companion packages (such as platform binary packages) before the main package(s), keeping exact-version platform `optionalDependencies` in sync on stable releases when your custom workflow uses `--extra-packages`, validating their versions before publishing, and bumping matching extras and pins on commit releases.
 - `$ pnpm exec release-me npm-connection` (and `init`) automatically connects exact-version platform `optionalDependencies` packages (e.g. `my-pkg-linux-x64`, `@scope/my-pkg-darwin-arm64`) to your custom workflow (respecting its job `environment:`, if any) alongside the main package.
 
 <br/>

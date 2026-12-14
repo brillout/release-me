@@ -1,12 +1,16 @@
+export { applyExtraPackagesForCommitRelease }
+export { planExtraPackagesForCommitRelease }
 export { resolveExtraPackages }
 export { updateExtraPackagesForCommitRelease }
 export { validateExtraPackageVersions }
+export type { CommitReleaseExtraPlan }
 export type { ExtraPackage }
 
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as semver from 'semver'
 import { getPackageJson, type ReleaseMePackage } from '../../releaseMe.ts'
+import { isPlatformPackageName } from './companionPackages.ts'
 import { setPackageJsonFields } from '../packageJsonSteps.ts'
 
 type ExtraPackage = {
@@ -64,10 +68,12 @@ function validateExtraPackageVersions(
   expectedVersion: string,
   releaseTag: string,
   mainPackage?: Pick<ReleaseMePackage, 'packageName' | 'packageRootDir'>,
+  allPackages?: Pick<ReleaseMePackage, 'packageName'>[],
 ): void {
   const optionalDeps = mainPackage
     ? getPackageJson(mainPackage.packageRootDir).packageJson.optionalDependencies
     : undefined
+  const extraNames = new Set(extraPackages.map(({ packageName }) => packageName))
   for (const pkg of extraPackages) {
     if (pkg.version !== expectedVersion) {
       throw new Error(
@@ -83,22 +89,43 @@ function validateExtraPackageVersions(
       )
     }
   }
+  if (extraPackages.length > 0 && mainPackage && optionalDeps) {
+    const managedNames = new Set((allPackages ?? [mainPackage]).map(({ packageName }) => packageName))
+    for (const [depName, depVersion] of Object.entries(optionalDeps)) {
+      if (
+        depVersion === expectedVersion &&
+        isPlatformPackageName(depName) &&
+        !managedNames.has(depName) &&
+        !extraNames.has(depName)
+      ) {
+        throw new Error(
+          `${mainPackage.packageName}'s optionalDependencies pins ${depName} to ${expectedVersion}, but it wasn't passed to --extra-packages.`,
+        )
+      }
+    }
+  }
+}
+
+type CommitReleaseExtraPlan = {
+  extraUpdates: { extra: ExtraPackage; versionNew: string }[]
+  mainPinUpdates: Map<MainCommitRelease, Map<string, string>>
 }
 
 /**
- * Validates and prepares staged extra packages for a commit release:
+ * Validates and plans staged extra package updates for a commit release without mutating any files on disk.
  * - Excludes extras owned exclusively by unselected workspace release-me packages.
  * - For extras pinned in a selected package's `optionalDependencies`, requires both pin and staged version to match
- *   that package's `versionOld`, bumps the extra and that exact pin to `versionNew`.
- * - For unlisted extras, requires `extra.version` to match a selected package's `versionOld` and bumps it to `versionNew`.
- * @returns The staged extra packages that should be published in this commit release.
+ *   that package's `versionOld`, planning to bump the extra and that exact pin to `versionNew`.
+ * - For unlisted extras, requires `extra.version` to match a selected package's `versionOld`.
  */
-function updateExtraPackagesForCommitRelease(
+function planExtraPackagesForCommitRelease(
   extraPackages: ExtraPackage[],
   mainReleases: MainCommitRelease[],
   allPackages: Pick<ReleaseMePackage, 'packageName' | 'packageRootDir'>[] = mainReleases,
-): ExtraPackage[] {
-  if (extraPackages.length === 0) return []
+): CommitReleaseExtraPlan {
+  const extraUpdates: { extra: ExtraPackage; versionNew: string }[] = []
+  const mainPinUpdates = new Map<MainCommitRelease, Map<string, string>>()
+  if (extraPackages.length === 0) return { extraUpdates, mainPinUpdates }
 
   const selectedNames = new Set(mainReleases.map(({ packageName }) => packageName))
   const selectedOptionalDeps = new Map(
@@ -108,9 +135,6 @@ function updateExtraPackagesForCommitRelease(
     .filter(({ packageName }) => !selectedNames.has(packageName))
     .map((pkg) => getPackageJson(pkg.packageRootDir).packageJson.optionalDependencies ?? {})
   const versionMap = new Map(mainReleases.map(({ versionOld, versionNew }) => [versionOld, versionNew]))
-
-  const extraUpdates: { extra: ExtraPackage; versionNew: string }[] = []
-  const mainPinUpdates = new Map<MainCommitRelease, Map<string, string>>()
 
   for (const extra of extraPackages) {
     const selectedOwners = mainReleases.filter((main) => extra.packageName in selectedOptionalDeps.get(main)!)
@@ -173,6 +197,10 @@ function updateExtraPackagesForCommitRelease(
     extraUpdates.push({ extra, versionNew })
   }
 
+  return { extraUpdates, mainPinUpdates }
+}
+
+function applyExtraPackagesForCommitRelease({ extraUpdates, mainPinUpdates }: CommitReleaseExtraPlan): ExtraPackage[] {
   for (const { extra, versionNew } of extraUpdates) {
     setPackageJsonFields(path.join(extra.packageRootDir, 'package.json'), { version: versionNew })
     extra.version = versionNew
@@ -185,6 +213,14 @@ function updateExtraPackagesForCommitRelease(
     }
     setPackageJsonFields(packageJsonPath, { optionalDependencies })
   }
-
   return extraUpdates.map(({ extra }) => extra)
+}
+
+/** Validates and applies staged extra package updates for a commit release. */
+function updateExtraPackagesForCommitRelease(
+  extraPackages: ExtraPackage[],
+  mainReleases: MainCommitRelease[],
+  allPackages: Pick<ReleaseMePackage, 'packageName' | 'packageRootDir'>[] = mainReleases,
+): ExtraPackage[] {
+  return applyExtraPackagesForCommitRelease(planExtraPackagesForCommitRelease(extraPackages, mainReleases, allPackages))
 }

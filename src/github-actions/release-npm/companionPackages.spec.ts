@@ -85,6 +85,7 @@ describe('getCompanionPlatformPackages()', () => {
         '@esbuild/darwin-arm64': '1.0.0',
         '@scope/cli-linux-x64-musl': '1.0.0',
         '@scope/cli-linux-arm-gnueabihf': '1.0.0',
+        'cli-linux-arm-musleabihf': '1.0.0',
         'cli-openharmony-arm64': '1.0.0',
         'cli-linux-loong64-gnu': '1.0.0',
         'cli-linux-mips64el-gnuabi64': '1.0.0',
@@ -100,6 +101,7 @@ describe('getCompanionPlatformPackages()', () => {
     expect(isPlatformPackageName('@esbuild/aix-ppc64')).toBe(true)
     expect(isPlatformPackageName('@esbuild/netbsd-x64')).toBe(true)
     expect(isPlatformPackageName('@scope/cli-linux-arm-gnueabihf')).toBe(true)
+    expect(isPlatformPackageName('cli-linux-arm-musleabihf')).toBe(true)
     expect(isPlatformPackageName('fsevents')).toBe(false)
 
     const companions = getCompanionPlatformPackages([cli, another])
@@ -109,6 +111,7 @@ describe('getCompanionPlatformPackages()', () => {
       '@esbuild/netbsd-x64',
       '@scope/cli-linux-arm-gnueabihf',
       '@scope/cli-linux-x64-musl',
+      'cli-linux-arm-musleabihf',
       'cli-linux-loong64-gnu',
       'cli-linux-mips64el-gnuabi64',
       'cli-linux-ppc64le-gnu',

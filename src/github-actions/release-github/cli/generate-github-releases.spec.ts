@@ -82,7 +82,9 @@ describe('generate-github-releases CLI guards', () => {
       GITHUB_REF_NAME: 'v1.0.0',
     })
     expect(onTag.status).toBe(1)
-    expect(onTag.output).toContain("if: github.ref_type == 'branch' && github.ref_name == 'main'")
+    expect(onTag.output).toContain(
+      "if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == 'main'",
+    )
     expect(onTag.output).toContain('tag v1.0.0')
 
     const onOtherBranch = runGenerateGithubReleases(repoDir, binDir, {
@@ -93,6 +95,48 @@ describe('generate-github-releases CLI guards', () => {
     })
     expect(onOtherBranch.status).toBe(1)
     expect(onOtherBranch.output).toContain('branch old-release')
+
+    const onStaleMainRerun = runGenerateGithubReleases(repoDir, binDir, {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_TOKEN: 'dummy',
+      GITHUB_REF_TYPE: 'branch',
+      GITHUB_REF_NAME: 'main',
+      GITHUB_EVENT_NAME: 'workflow_dispatch',
+      GITHUB_RUN_ATTEMPT: '2',
+    })
+    expect(onStaleMainRerun.status).toBe(1)
+    expect(onStaleMainRerun.output).toContain('workflow rerun')
+  })
+
+  it('does not offer Run workflow locally when a combined workflow sits alongside managed release-npm.yml', () => {
+    const combinedWithManaged = createFixtureRepo({
+      'release-npm.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: pnpm exec release-me workflow-release-npm',
+      ].join('\n'),
+      'release.yml': [
+        'on:',
+        '  push:',
+        '    branches: [main]',
+        '  workflow_dispatch:',
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: pnpm exec release-me workflow-release-npm',
+        '  sync:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: pnpm exec release-me generate-github-releases',
+      ].join('\n'),
+    })
+    const res = runGenerateGithubReleases(combinedWithManaged.repoDir, combinedWithManaged.binDir, {})
+    expect(res.status).toBe(1)
+    expect(res.output).toContain('GITHUB_TOKEN')
+    expect(res.output).not.toContain('Run workflow')
   })
 
   it('does not offer Run workflow locally when the GitHub release workflow is combined with npm publishing or lacks workflow_dispatch', () => {

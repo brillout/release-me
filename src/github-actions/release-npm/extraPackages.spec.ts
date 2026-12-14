@@ -119,6 +119,28 @@ describe('validateExtraPackageVersions()', () => {
       ),
     ).toThrow(/cli's optionalDependencies pins cli-linux-x64 to 1\.0\.0, expected 1\.0\.1/)
   })
+
+  it('rejects partial staging when an exact-version platform pin on the main package is omitted from --extra-packages', () => {
+    const root = makeTempDir()
+    const mainDir = path.join(root, 'main')
+    writePkg(mainDir, {
+      name: 'cli',
+      version: '1.0.1',
+      optionalDependencies: {
+        'cli-linux-x64': '1.0.1',
+        'cli-darwin-arm64': '1.0.1',
+        fsevents: '1.0.1',
+      },
+    })
+    expect(() =>
+      validateExtraPackageVersions(
+        [{ packageName: 'cli-linux-x64', packageRootDir: '/a', version: '1.0.1' }],
+        '1.0.1',
+        'v1.0.1',
+        { packageName: 'cli', packageRootDir: mainDir },
+      ),
+    ).toThrow(/cli's optionalDependencies pins cli-darwin-arm64 to 1\.0\.1, but it wasn't passed to --extra-packages/)
+  })
 })
 
 describe('updateExtraPackagesForCommitRelease()', () => {

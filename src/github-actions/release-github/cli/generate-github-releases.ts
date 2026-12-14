@@ -5,16 +5,17 @@ export { generateGithubReleases }
 // - CHANGELOG.md is the source of truth: GitHub Releases are completely derived from it.
 // - Run by the GitHub Action .github/workflows/release-github.yml (see ../../workflowFiles.ts), or locally (e.g. with --dry-run).
 
+import { execFileSync } from 'node:child_process'
 import pc from '@brillout/picocolors'
 import { getPackages, getPackagesToSync } from '../sync-github-releases/packages.ts'
 import { syncPackage, type SyncContext } from '../sync-github-releases/sync-package.ts'
 import { createReleasesClientFromEnv, getGitHubToken, getPushedFiles, getRepo } from '../utils/github-env.ts'
 import {
   getGitHubReleaseWorkflow,
-  getNpmReleaseWorkflow,
   hasWorkflowDispatch,
   isWorkflowFileUpToDate,
   releaseGitHubWorkflowFile,
+  workflowFileRunsNpmRelease,
   type WorkflowFileRef,
 } from '../../workflowFiles.ts'
 import { generateGithubReleasesCommand } from '../../commands.ts'
@@ -54,9 +55,12 @@ async function generateGithubReleases({
       `generate-github-releases can only run on branch ${pc.bold(
         DEFAULT_BRANCH,
       )} (current ref: ${ref}): full CHANGELOG.md sync from an older tag or branch would delete newer GitHub Releases. Guard the job with ${pc.bold(
-        `if: github.ref_type == 'branch' && github.ref_name == '${DEFAULT_BRANCH}'`,
+        `if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == '${DEFAULT_BRANCH}'`,
       )}.`,
     )
+  }
+  if (process.env.GITHUB_ACTIONS) {
+    assertLatestDefaultBranchCheckout(monorepoRootDir)
   }
 
   const { packages, hasMultiplePackages } = await getPackages(monorepoRootDir)
@@ -71,7 +75,7 @@ async function generateGithubReleases({
     githubWorkflow &&
     (githubWorkflow.isManaged
       ? isWorkflowFileUpToDate(monorepoRootDir, releaseGitHubWorkflowFile)
-      : githubWorkflow.fileName !== getNpmReleaseWorkflow(monorepoRootDir)?.fileName &&
+      : !workflowFileRunsNpmRelease(monorepoRootDir, githubWorkflow) &&
         hasWorkflowDispatch(monorepoRootDir, githubWorkflow))
   if (!dryRun && !process.env.GITHUB_ACTIONS && canUseWorkflow && !(await getGitHubToken())) {
     await logRunWorkflow(packageArgs, githubWorkflow)
@@ -84,6 +88,43 @@ async function generateGithubReleases({
   const skippedReleaseTags: string[] = []
   for (const pkg of packagesToSync) skippedReleaseTags.push(...(await syncPackage(pkg, context)))
   if (skippedReleaseTags.length > 0) warnSkipped(skippedReleaseTags)
+}
+
+function assertLatestDefaultBranchCheckout(monorepoRootDir: string): void {
+  const headSha = tryGitRevParse(monorepoRootDir, 'HEAD')
+  const originMainSha = tryGitRevParse(monorepoRootDir, `refs/remotes/origin/${DEFAULT_BRANCH}`)
+  const isRerun = Number(process.env.GITHUB_RUN_ATTEMPT) > 1
+  if (headSha && originMainSha && headSha !== originMainSha) {
+    fail(
+      `HEAD (${headSha.slice(0, 7)}) is not the latest commit of origin/${DEFAULT_BRANCH} (${originMainSha.slice(
+        0,
+        7,
+      )}): full CHANGELOG.md sync from an older snapshot would delete newer GitHub Releases. Check out ${pc.bold(
+        `ref: ${DEFAULT_BRANCH}`,
+      )} or re-run on the latest commit.`,
+    )
+  }
+  if (isRerun && (!headSha || !originMainSha)) {
+    fail(
+      `Refusing to run full CHANGELOG.md sync on a workflow rerun (GITHUB_RUN_ATTEMPT=${
+        process.env.GITHUB_RUN_ATTEMPT
+      }) without verifying HEAD matches origin/${DEFAULT_BRANCH}: check out ${pc.bold(
+        `ref: ${DEFAULT_BRANCH}`,
+      )} or run on the latest ${DEFAULT_BRANCH} commit.`,
+    )
+  }
+}
+
+function tryGitRevParse(cwd: string, ref: string): string | null {
+  try {
+    return execFileSync('git', ['rev-parse', '--verify', '--quiet', ref], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  } catch {
+    return null
+  }
 }
 
 // After all other releases are synced: the releases whose missing git tag the token isn't allowed to create (see

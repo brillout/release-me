@@ -6,7 +6,7 @@ import { getPackageJson, type ReleaseMePackage } from '../../releaseMe.ts'
 
 // Standard Node/esbuild/Rollup/napi-rs <os>-<cpu>[-<abi>] platform binary package suffix
 const PLATFORM_PACKAGE_SUFFIX =
-  /(?:\/|-)(aix|android|darwin|freebsd|linux|netbsd|openbsd|openharmony|sunos|win32)-(arm64|arm|ia32|loong64|mips64el|ppc64le|ppc64|riscv64|s390x|sparc64|x64|x86)(?:-(eabi|eabihf|gnu|gnuabi64|gnueabi|gnueabihf|msvc|musl))?$/
+  /(?:\/|-)(aix|android|darwin|freebsd|linux|netbsd|openbsd|openharmony|sunos|win32)-(arm64|arm|ia32|loong64|mips64el|ppc64le|ppc64|riscv64|s390x|sparc64|x64|x86)(?:-(eabi|eabihf|gnu|gnuabi64|gnueabi|gnueabihf|msvc|musl|musleabi|musleabihf))?$/
 
 function isPlatformPackageName(packageName: string): boolean {
   return PLATFORM_PACKAGE_SUFFIX.test(packageName)
