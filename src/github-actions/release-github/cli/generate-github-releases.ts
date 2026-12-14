@@ -92,28 +92,75 @@ async function generateGithubReleases({
 
 function assertLatestDefaultBranchCheckout(monorepoRootDir: string): void {
   const headSha = tryGitRevParse(monorepoRootDir, 'HEAD')
-  const remoteMainSha =
-    tryGitLsRemoteHead(monorepoRootDir, DEFAULT_BRANCH) ??
-    tryGitRevParse(monorepoRootDir, `refs/remotes/origin/${DEFAULT_BRANCH}`)
   const isRerun = Number(process.env.GITHUB_RUN_ATTEMPT) > 1
-  if (headSha && remoteMainSha && headSha !== remoteMainSha) {
+  const hasOrigin = hasGitRemote(monorepoRootDir, 'origin')
+  if (!hasOrigin) {
+    const originMainSha = tryGitRevParse(monorepoRootDir, `refs/remotes/origin/${DEFAULT_BRANCH}`)
+    if (headSha && originMainSha && headSha !== originMainSha) {
+      fail(
+        `HEAD (${headSha.slice(0, 7)}) is not the latest commit of origin/${DEFAULT_BRANCH} (${originMainSha.slice(
+          0,
+          7,
+        )}): full CHANGELOG.md sync from an older snapshot would delete newer GitHub Releases. Check out ${pc.bold(
+          `ref: ${DEFAULT_BRANCH}`,
+        )} or re-run on the latest commit.`,
+      )
+    }
+    if (isRerun && (!headSha || !originMainSha)) {
+      fail(
+        `Refusing to run full CHANGELOG.md sync on a workflow rerun (GITHUB_RUN_ATTEMPT=${
+          process.env.GITHUB_RUN_ATTEMPT
+        }) without verifying HEAD matches origin/${DEFAULT_BRANCH}: check out ${pc.bold(
+          `ref: ${DEFAULT_BRANCH}`,
+        )} or run on the latest ${DEFAULT_BRANCH} commit.`,
+      )
+    }
+    return
+  }
+
+  const remoteMainSha = tryGitLsRemoteHead(monorepoRootDir, DEFAULT_BRANCH)
+  if (!headSha || !remoteMainSha) {
     fail(
-      `HEAD (${headSha.slice(0, 7)}) is not the latest commit of origin/${DEFAULT_BRANCH} (${remoteMainSha.slice(
-        0,
-        7,
-      )}): full CHANGELOG.md sync from an older snapshot would delete newer GitHub Releases. Check out ${pc.bold(
-        `ref: ${DEFAULT_BRANCH}`,
-      )} or re-run on the latest commit.`,
+      `Could not verify that HEAD matches origin/${DEFAULT_BRANCH}: refusing to run full CHANGELOG.md sync from an unverifiable snapshot that could delete newer GitHub Releases.`,
     )
   }
-  if (isRerun && (!headSha || !remoteMainSha)) {
-    fail(
-      `Refusing to run full CHANGELOG.md sync on a workflow rerun (GITHUB_RUN_ATTEMPT=${
-        process.env.GITHUB_RUN_ATTEMPT
-      }) without verifying HEAD matches origin/${DEFAULT_BRANCH}: check out ${pc.bold(
-        `ref: ${DEFAULT_BRANCH}`,
-      )} or run on the latest ${DEFAULT_BRANCH} commit.`,
-    )
+  if (headSha === remoteMainSha) return
+  // If only non-CHANGELOG files changed since HEAD, this checkout's CHANGELOG.md is still authoritative.
+  if (isChangelogIdenticalToRemoteHead(monorepoRootDir, headSha, DEFAULT_BRANCH)) return
+  fail(
+    `HEAD (${headSha.slice(0, 7)}) is behind origin/${DEFAULT_BRANCH} (${remoteMainSha.slice(
+      0,
+      7,
+    )}) and CHANGELOG.md has changed since HEAD: full CHANGELOG.md sync from an older snapshot would delete newer GitHub Releases. Check out ${pc.bold(
+      `ref: ${DEFAULT_BRANCH}`,
+    )} or re-run on the latest commit.`,
+  )
+}
+
+function hasGitRemote(cwd: string, remote: string): boolean {
+  try {
+    execFileSync('git', ['remote', 'get-url', remote], { cwd, stdio: ['ignore', 'ignore', 'ignore'] })
+    return true
+  } catch {
+    return false
+  }
+}
+
+function isChangelogIdenticalToRemoteHead(cwd: string, headSha: string, branch: string): boolean {
+  try {
+    execFileSync('git', ['fetch', '--quiet', '--no-tags', 'origin', `refs/heads/${branch}`], {
+      cwd,
+      stdio: ['ignore', 'ignore', 'ignore'],
+      timeout: 15_000,
+    })
+    const diff = execFileSync(
+      'git',
+      ['diff', '--name-only', headSha, 'FETCH_HEAD', '--', 'CHANGELOG.md', ':(glob)**/CHANGELOG.md'],
+      { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    ).trim()
+    return diff === ''
+  } catch {
+    return false
   }
 }
 

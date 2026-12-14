@@ -940,7 +940,11 @@ function extractHeredocDelimiters(line: string): { delimiter: string; stripTabs:
       inSingle = true
     } else if (ch === '"') {
       inDouble = true
-    } else if (ch === '<' && line[i + 1] === '<' && line[i + 2] !== '<') {
+    } else if (ch === '<' && line[i + 1] === '<') {
+      if (line[i + 2] === '<') {
+        i += 2
+        continue
+      }
       i += 2
       let stripTabs = false
       if (line[i] === '-') {

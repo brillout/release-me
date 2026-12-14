@@ -385,6 +385,23 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
     })
     expect(getNpmReleaseWorkflow(heredocDir)).toBe(null)
 
+    const hereStringDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: |',
+        '          IFS=@ read -r pkg version <<< "$RELEASE_TAG"',
+        '          pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(hereStringDir)).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
+
     const mixedExtrasDir = createRepo({
       'release.yml': [
         'jobs:',
