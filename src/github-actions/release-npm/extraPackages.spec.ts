@@ -3,8 +3,9 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import {
+  applyExtraPackagesForCommitRelease,
+  planExtraPackagesForCommitRelease,
   resolveExtraPackages,
-  updateExtraPackagesForCommitRelease,
   validateExtraPackageVersions,
 } from './extraPackages.ts'
 import { pack } from './cli/workflow-release-npm.ts'
@@ -143,7 +144,11 @@ describe('validateExtraPackageVersions()', () => {
   })
 })
 
-describe('updateExtraPackagesForCommitRelease()', () => {
+function updateExtraPackagesForCommitRelease(...args: Parameters<typeof planExtraPackagesForCommitRelease>) {
+  return applyExtraPackagesForCommitRelease(planExtraPackagesForCommitRelease(...args))
+}
+
+describe('planExtraPackagesForCommitRelease() + applyExtraPackagesForCommitRelease()', () => {
   it('bumps matching extra packages and exact-version optionalDependencies on the main package', () => {
     const root = makeTempDir()
     const mainDir = path.join(root, 'main')

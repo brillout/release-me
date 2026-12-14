@@ -73,9 +73,7 @@ program
 program
   .command('workflow-release-npm', { hidden: true })
   .option('--extra-packages <dirs...>', 'additional staged package directories to publish before the main package(s)')
-  .action(async (options: { extraPackages?: string[] }) => {
-    await workflowReleaseNpm(options)
-  })
+  .action(workflowReleaseNpm)
 program.command('workflow-release-lint', { hidden: true }).action(workflowReleaseLint)
 
 // Run by the GitHub Action (see ./github-actions/workflowFiles.ts), and locally to preview or backfill

@@ -1,7 +1,6 @@
 export { applyExtraPackagesForCommitRelease }
 export { planExtraPackagesForCommitRelease }
 export { resolveExtraPackages }
-export { updateExtraPackagesForCommitRelease }
 export { validateExtraPackageVersions }
 export type { CommitReleaseExtraPlan }
 export type { ExtraPackage }
@@ -59,10 +58,7 @@ function resolveExtraPackages(dirs: string[], cwd: string = process.cwd()): Extr
   return resolved.sort((a, b) => (a.packageName < b.packageName ? -1 : a.packageName > b.packageName ? 1 : 0))
 }
 
-/**
- * Ensures every staged extra package matches the stable release tag's version, and that any exact-version
- * `optionalDependencies` pin to that extra package on `mainPackage` also matches `expectedVersion`.
- */
+// Checks that every staged extra package and its exact optionalDependencies pin match expectedVersion.
 function validateExtraPackageVersions(
   extraPackages: ExtraPackage[],
   expectedVersion: string,
@@ -111,13 +107,7 @@ type CommitReleaseExtraPlan = {
   mainPinUpdates: Map<MainCommitRelease, Map<string, string>>
 }
 
-/**
- * Validates and plans staged extra package updates for a commit release without mutating any files on disk.
- * - Excludes extras owned exclusively by unselected workspace release-me packages.
- * - For extras pinned in a selected package's `optionalDependencies`, requires both pin and staged version to match
- *   that package's `versionOld`, planning to bump the extra and that exact pin to `versionNew`.
- * - For unlisted extras, requires `extra.version` to match a selected package's `versionOld`.
- */
+// Validates and plans commit-release version/pin updates before mutating any manifest on disk.
 function planExtraPackagesForCommitRelease(
   extraPackages: ExtraPackage[],
   mainReleases: MainCommitRelease[],
@@ -146,42 +136,31 @@ function planExtraPackagesForCommitRelease(
       let targetVersionNew: string | null = null
       for (const main of selectedOwners) {
         const depVersion = selectedOptionalDeps.get(main)![extra.packageName]!
-        if (semver.valid(depVersion)) {
-          if (depVersion !== main.versionOld) {
-            throw new Error(
-              `${main.packageName}'s optionalDependencies pins ${extra.packageName} to ${depVersion}, expected ${main.versionOld}.`,
-            )
-          }
-          if (extra.version !== main.versionOld) {
-            throw new Error(
-              `Extra package ${extra.packageName} has version ${extra.version}, expected ${main.versionOld} (matching ${main.packageName}).`,
-            )
-          }
-          if (targetVersionNew !== null && targetVersionNew !== main.versionNew) {
-            throw new Error(
-              `Extra package ${extra.packageName} is pinned by multiple released packages with different commit versions (${targetVersionNew} vs ${main.versionNew}).`,
-            )
-          }
-          targetVersionNew = main.versionNew
-          let pins = mainPinUpdates.get(main)
-          if (!pins) {
-            pins = new Map()
-            mainPinUpdates.set(main, pins)
-          }
-          pins.set(extra.packageName, main.versionNew)
-        } else {
-          if (extra.version !== main.versionOld) {
-            throw new Error(
-              `Extra package ${extra.packageName} has version ${extra.version}, expected ${main.versionOld} (matching ${main.packageName}).`,
-            )
-          }
-          if (targetVersionNew !== null && targetVersionNew !== main.versionNew) {
-            throw new Error(
-              `Extra package ${extra.packageName} is referenced by multiple released packages with different commit versions (${targetVersionNew} vs ${main.versionNew}).`,
-            )
-          }
-          targetVersionNew = main.versionNew
+        const isExactPin = !!semver.valid(depVersion)
+        if (isExactPin && depVersion !== main.versionOld) {
+          throw new Error(
+            `${main.packageName}'s optionalDependencies pins ${extra.packageName} to ${depVersion}, expected ${main.versionOld}.`,
+          )
         }
+        if (extra.version !== main.versionOld) {
+          throw new Error(
+            `Extra package ${extra.packageName} has version ${extra.version}, expected ${main.versionOld} (matching ${main.packageName}).`,
+          )
+        }
+        if (targetVersionNew !== null && targetVersionNew !== main.versionNew) {
+          const relation = isExactPin ? 'pinned' : 'referenced'
+          throw new Error(
+            `Extra package ${extra.packageName} is ${relation} by multiple released packages with different commit versions (${targetVersionNew} vs ${main.versionNew}).`,
+          )
+        }
+        targetVersionNew = main.versionNew
+        if (!isExactPin) continue
+        let pins = mainPinUpdates.get(main)
+        if (!pins) {
+          pins = new Map()
+          mainPinUpdates.set(main, pins)
+        }
+        pins.set(extra.packageName, main.versionNew)
       }
       extraUpdates.push({ extra, versionNew: targetVersionNew! })
       continue
@@ -214,13 +193,4 @@ function applyExtraPackagesForCommitRelease({ extraUpdates, mainPinUpdates }: Co
     setPackageJsonFields(packageJsonPath, { optionalDependencies })
   }
   return extraUpdates.map(({ extra }) => extra)
-}
-
-/** Validates and applies staged extra package updates for a commit release. */
-function updateExtraPackagesForCommitRelease(
-  extraPackages: ExtraPackage[],
-  mainReleases: MainCommitRelease[],
-  allPackages: Pick<ReleaseMePackage, 'packageName' | 'packageRootDir'>[] = mainReleases,
-): ExtraPackage[] {
-  return applyExtraPackagesForCommitRelease(planExtraPackagesForCommitRelease(extraPackages, mainReleases, allPackages))
 }

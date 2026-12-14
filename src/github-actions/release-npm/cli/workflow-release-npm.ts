@@ -26,7 +26,6 @@ import {
   planExtraPackagesForCommitRelease,
   resolveExtraPackages,
   validateExtraPackageVersions,
-  type CommitReleaseExtraPlan,
   type ExtraPackage,
 } from '../extraPackages.ts'
 import {
@@ -62,29 +61,10 @@ async function workflowReleaseNpm(options?: { extraPackages?: string[] }) {
   }
   const filesMonorepo = await getFilesInsideDir(monorepoRootDir)
   const packages = getReleaseMePackages(filesMonorepo)
-  let extraPackages: ExtraPackage[]
-  try {
-    extraPackages = resolveExtraPackages(options?.extraPackages ?? [])
-  } catch (err) {
-    fail(err instanceof Error ? err.message : String(err))
-  }
-
-  let toPublish: ReleaseMePackage[]
-  let extrasToPublish: ExtraPackage[]
-  if (isCommitRelease) {
-    ;({ toPublish, extrasToPublish } = await prepareCommitRelease(packages, selectedPackage, extraPackages))
-  } else {
-    const tagged = getTaggedPackage(releaseTag, packages)
-    assertExtraPackagesDistinct(extraPackages, packages)
-    const taggedVersion = getPackageJson(tagged.packageRootDir).packageJson.version!
-    try {
-      validateExtraPackageVersions(extraPackages, taggedVersion, releaseTag, tagged, packages)
-    } catch (err) {
-      fail(err instanceof Error ? err.message : String(err))
-    }
-    toPublish = [tagged]
-    extrasToPublish = extraPackages
-  }
+  const extraPackages = runExtraPrep(() => resolveExtraPackages(options?.extraPackages ?? []))
+  const { toPublish, extrasToPublish } = isCommitRelease
+    ? await prepareCommitRelease(packages, selectedPackage, extraPackages)
+    : prepareStableRelease(packages, releaseTag, extraPackages)
   // Also the workspace packages they depend on, first: this fresh checkout has no build output yet
   for (const packageRootDir of getPackagesToBuild(toPublish, getWorkspacePackages(filesMonorepo))) {
     await build(packageRootDir)
@@ -104,6 +84,26 @@ async function workflowReleaseNpm(options?: { extraPackages?: string[] }) {
     published.push(await publish(pkg, isCommitRelease, npmWorkflow))
   }
   writeSummary(published, isCommitRelease)
+}
+
+function runExtraPrep<T>(fn: () => T): T {
+  try {
+    return fn()
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err))
+  }
+}
+
+function prepareStableRelease(
+  packages: ReleaseMePackage[],
+  releaseTag: string,
+  extraPackages: ExtraPackage[],
+): { toPublish: ReleaseMePackage[]; extrasToPublish: ExtraPackage[] } {
+  const tagged = getTaggedPackage(releaseTag, packages)
+  assertExtraPackagesDistinct(extraPackages, packages)
+  const taggedVersion = getPackageJson(tagged.packageRootDir).packageJson.version!
+  runExtraPrep(() => validateExtraPackageVersions(extraPackages, taggedVersion, releaseTag, tagged, packages))
+  return { toPublish: [tagged], extrasToPublish: extraPackages }
 }
 
 function assertExtraPackagesDistinct(extraPackages: ExtraPackage[], mainPackages: ReleaseMePackage[]) {
@@ -171,12 +171,7 @@ async function prepareCommitRelease(
     return { packageName: selectedName, packageRootDir, versionOld, versionNew }
   })
   // Validate extra packages before mutating any wrapper package.json or PROJECT_VERSION.ts
-  let extraPlan: CommitReleaseExtraPlan
-  try {
-    extraPlan = planExtraPackagesForCommitRelease(extraPackages, mainReleases, packages)
-  } catch (err) {
-    fail(err instanceof Error ? err.message : String(err))
-  }
+  const extraPlan = runExtraPrep(() => planExtraPackagesForCommitRelease(extraPackages, mainReleases, packages))
   // Set all versions first: builds include them (PROJECT_VERSION.ts), and `$ pnpm pack` uses them to replace `workspace:` dependency versions
   for (const { packageRootDir, versionOld, versionNew } of mainReleases) {
     await updateVersionMacro(versionOld, versionNew, await getFilesInsideDir(packageRootDir))
