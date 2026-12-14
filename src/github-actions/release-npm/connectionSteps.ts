@@ -44,6 +44,8 @@ function getConnectStep(
 type CommitReleaseOptions = {
   repo: string
   allPackageNames: string[]
+  /** Maps each companion platform binary package name to its owning main package name */
+  companionOwners?: ReadonlyMap<string, string>
   connectSteps: ConnectStep[]
   /** The packages whose trusted publisher already exists but may not have published yet */
   packagesToKeep?: string[]
@@ -70,6 +72,7 @@ async function getCommitReleaseStep(monorepoRootDir: string, options: CommitRele
 function createCommitReleaseStep({
   repo,
   allPackageNames,
+  companionOwners,
   connectSteps,
   packagesToKeep = [],
   ghUnavailableReason,
@@ -85,8 +88,25 @@ function createCommitReleaseStep({
   const getPackageNames = (isConnected: (step: Step) => boolean) => [
     ...new Set([...connectSteps.filter(isConnected).map(({ packageName }) => packageName), ...packagesToKeep]),
   ]
+  const getDispatchPackages = (packageNames: string[]) => [
+    ...new Set(packageNames.map((p) => companionOwners?.get(p) ?? p)),
+  ]
+  const isAllDispatched = (dispatchPackages: string[]) =>
+    allPackageNames.every((p) => dispatchPackages.includes(p)) ||
+    dispatchPackages.some((p) => !allPackageNames.includes(p))
+
+  const allCandidateNames = [...new Set([...connectSteps.map(({ packageName }) => packageName), ...packagesToKeep])]
+  const candidateDispatch = getDispatchPackages(allCandidateNames)
+  const candidateIsAll = isAllDispatched(candidateDispatch)
+  const discloseScopeInLabel =
+    allCandidateNames.some((p) => companionOwners?.has(p)) &&
+    ((candidateIsAll && allPackageNames.length > 1) || candidateDispatch.some((p) => !allCandidateNames.includes(p)))
+  const labelTarget = discloseScopeInLabel
+    ? ` ${formatCommitReleaseTargets(allCandidateNames, candidateDispatch, allPackageNames, candidateIsAll)}`
+    : ''
+
   return {
-    label: `Commit-release, so that npm keeps the new connection ${pc.dim(
+    label: `Commit-release${labelTarget}, so that npm keeps the new connection ${pc.dim(
       `($ gh workflow run ${workflowFile.fileName})`,
     )}`,
     notPossibleReason: ghUnavailableReason,
@@ -103,15 +123,14 @@ function createCommitReleaseStep({
     },
     run: async (isDone) => {
       const packageNames = getPackageNames(isDone)
-      // All packages (or companion packages outside `allPackageNames`): one commit release with an empty package input
-      const isAll =
-        allPackageNames.every((p) => packageNames.includes(p)) || packageNames.some((p) => !allPackageNames.includes(p))
-      for (const packageName of isAll ? [''] : packageNames) {
+      const dispatchPackages = getDispatchPackages(packageNames)
+      const isAll = isAllDispatched(dispatchPackages)
+      for (const packageName of isAll ? [''] : dispatchPackages) {
         if (!(await runWorkflow(repo, workflowFile.fileName, { commit_release__package_name: packageName })))
           return false
       }
-      const packages = packageNames.map((p) => pc.cyan(p)).join(', ')
-      console.log(`GitHub Action ${workflow} will commit-release ${packages}: ${workflowLink}`)
+      const targets = formatCommitReleaseTargets(packageNames, dispatchPackages, allPackageNames, isAll)
+      console.log(`GitHub Action ${workflow} will commit-release ${targets}: ${workflowLink}`)
       console.log(
         pc.dim(
           `(If it fails: fix it, then re-run it ${pc.bold(
@@ -139,6 +158,24 @@ function logConnected(connectSteps: ConnectStep[], outcomes: Map<Step, StepOutco
   const connected = connectSteps.filter((step) => outcomes.get(step) === 'done').map(({ packageName }) => packageName)
   if (connected.length === 0) return
   console.log(`${pc.green('✅')} npm <=> GitHub connection set up${getPackagesLabel(connected, allPackageNames)}`)
+}
+
+function formatCommitReleaseTargets(
+  packageNames: string[],
+  dispatchPackages: string[],
+  allPackageNames: string[],
+  isAll: boolean,
+): string {
+  const cyanList = (names: string[]) => names.map((p) => pc.cyan(p)).join(', ')
+  if (isAll && allPackageNames.length > 1) {
+    return `all packages (${cyanList([...new Set([...allPackageNames, ...packageNames])])})`
+  }
+  const extraOwners = dispatchPackages.filter((p) => !packageNames.includes(p))
+  if (extraOwners.length > 0) {
+    const companions = packageNames.filter((p) => !dispatchPackages.includes(p))
+    return `${cyanList(dispatchPackages)}${companions.length > 0 ? ` (for ${cyanList(companions)})` : ''}`
+  }
+  return cyanList([...new Set([...dispatchPackages, ...packageNames])])
 }
 
 /** Which packages, if only some: e.g. `: vike-react, vike-vue` */

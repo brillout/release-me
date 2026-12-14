@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import pc from '@brillout/picocolors'
 import { createCommitReleaseStep, getConnectStep } from './connectionSteps.ts'
 import { getTrustedPublisherManual } from './trustedPublisher.ts'
+import { runWorkflow } from '../utils/gh.ts'
 import type { PackageJsonStep } from '../packageJsonSteps.ts'
 import type { Step } from '../steps.ts'
+
+vi.mock('../utils/gh.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/gh.ts')>()
+  return { ...actual, runWorkflow: vi.fn(async () => true) }
+})
 
 const repo = 'vikejs/vike'
 const getNotPossibleReason = (step: Step, checked: Step[]) => {
@@ -80,5 +86,66 @@ describe('createCommitReleaseStep()', () => {
       .map((line) => pc.rm(line))
       .join('\n')
     expect(prodManual).toContain('Environment name      production')
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('dispatches only the owning wrapper package for a companion package and discloses the actual scope', async () => {
+    const customWorkflow = { fileName: 'release.yml', filePath: '.github/workflows/release.yml' }
+    const connectCompanion = getConnectStep('cli-linux-x64', 'acme/cli', null, undefined, customWorkflow)
+    const companionOwners = new Map([['cli-linux-x64', 'cli']])
+    const step = createCommitReleaseStep({
+      repo: 'acme/cli',
+      allPackageNames: ['cli', 'another'],
+      companionOwners,
+      connectSteps: [connectCompanion],
+      ghUnavailableReason: null,
+      isWorkflowOnGitHub: true,
+      packageJsonSteps: [],
+      pushStep: null,
+      workflowFile: customWorkflow,
+    })
+
+    expect(pc.rm(step.label)).toContain('Commit-release cli (for cli-linux-x64)')
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const ok = await step.run((s) => s === connectCompanion)
+    expect(ok).toBe(true)
+    expect(runWorkflow).toHaveBeenCalledTimes(1)
+    expect(runWorkflow).toHaveBeenCalledWith('acme/cli', 'release.yml', { commit_release__package_name: 'cli' })
+    expect(pc.rm(logSpy.mock.calls.map((c) => c.join(' ')).join('\n'))).toContain(
+      'will commit-release cli (for cli-linux-x64)',
+    )
+    logSpy.mockRestore()
+  })
+
+  it('dispatches empty input and discloses all packages when every main package is covered', async () => {
+    const customWorkflow = { fileName: 'release.yml', filePath: '.github/workflows/release.yml' }
+    const connectCompanion = getConnectStep('cli-linux-x64', 'acme/cli', null, undefined, customWorkflow)
+    const connectAnother = getConnectStep('another', 'acme/cli', null, undefined, customWorkflow)
+    const companionOwners = new Map([['cli-linux-x64', 'cli']])
+    const step = createCommitReleaseStep({
+      repo: 'acme/cli',
+      allPackageNames: ['cli', 'another'],
+      companionOwners,
+      connectSteps: [connectCompanion, connectAnother],
+      ghUnavailableReason: null,
+      isWorkflowOnGitHub: true,
+      packageJsonSteps: [],
+      pushStep: null,
+      workflowFile: customWorkflow,
+    })
+
+    expect(pc.rm(step.label)).toContain('all packages (cli, another, cli-linux-x64)')
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const ok = await step.run(() => true)
+    expect(ok).toBe(true)
+    expect(runWorkflow).toHaveBeenCalledTimes(1)
+    expect(runWorkflow).toHaveBeenCalledWith('acme/cli', 'release.yml', { commit_release__package_name: '' })
+    expect(pc.rm(logSpy.mock.calls.map((c) => c.join(' ')).join('\n'))).toContain(
+      'will commit-release all packages (cli, another, cli-linux-x64)',
+    )
+    logSpy.mockRestore()
   })
 })

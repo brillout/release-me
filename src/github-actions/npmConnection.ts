@@ -8,7 +8,7 @@ export { npmConnection }
 // With --manual: only 1., then the manual steps (the user sets up the connections on npmjs.com).
 
 import pc from '@brillout/picocolors'
-import { getCompanionPlatformPackages } from './release-npm/companionPackages.ts'
+import { getCompanionPlatformPackageOwners } from './release-npm/companionPackages.ts'
 import { getCommitReleaseStep, getConnectStep, logConnected, type ConnectStep } from './release-npm/connectionSteps.ts'
 import { describeWorkflow, getPublishingStatus, type PublishingStatus } from './release-npm/npmRegistry.ts'
 import {
@@ -41,7 +41,11 @@ async function npmConnection({ manual }: { manual: boolean }) {
   assertPnpm(monorepoRootDir)
   const packages = getReleaseMePackages(await getFilesInsideDir(monorepoRootDir))
   const packageNames = packages.map(({ packageName }) => packageName)
-  const allNpmPackageNames = [...packageNames, ...getCompanionPlatformPackages(packages)]
+  const companionOwners = getCompanionPlatformPackageOwners(packages)
+  const allNpmPackageNames = [
+    ...packageNames,
+    ...[...companionOwners.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+  ]
   const repo = await getGitHubRepo(monorepoRootDir)
   assertUsage(repo, `${noGitHubRepoMessage}.`)
   const npmWorkflow = getNpmReleaseWorkflow(monorepoRootDir)
@@ -82,6 +86,7 @@ async function npmConnection({ manual }: { manual: boolean }) {
   const commitReleaseStep = await getCommitReleaseStep(monorepoRootDir, {
     repo,
     allPackageNames: packageNames,
+    companionOwners,
     connectSteps,
     packagesToKeep,
     packageJsonSteps,

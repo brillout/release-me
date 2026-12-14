@@ -10,7 +10,7 @@ import * as fs from 'fs'
 import pc from '@brillout/picocolors'
 import { generateGithubReleases } from './release-github/cli/generate-github-releases.ts'
 import { getGitHubToken } from './release-github/utils/github-env.ts'
-import { getCompanionPlatformPackages } from './release-npm/companionPackages.ts'
+import { getCompanionPlatformPackageOwners } from './release-npm/companionPackages.ts'
 import {
   getCommitReleaseStep,
   getConnectStep,
@@ -59,7 +59,11 @@ async function init(options: WorkflowFileOptions) {
     getReleaseMePackages(filesMonorepo, { allowPrivate: true }),
   )
   const packageNames = packages.map(({ packageName }) => packageName)
-  const allNpmPackageNames = [...packageNames, ...getCompanionPlatformPackages(packages)]
+  const companionOwners = getCompanionPlatformPackageOwners(packages)
+  const allNpmPackageNames = [
+    ...packageNames,
+    ...[...companionOwners.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+  ]
   const repo = await getGitHubRepo(monorepoRootDir)
 
   const { workflowFilesToInit, skipped } = getWorkflowFilesToInit(monorepoRootDir, options, packages.length > 1)
@@ -91,6 +95,7 @@ async function init(options: WorkflowFileOptions) {
       ? await getCommitReleaseStep(monorepoRootDir, {
           repo,
           allPackageNames: packageNames,
+          companionOwners,
           connectSteps,
           packageJsonSteps,
           pushStep,
