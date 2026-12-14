@@ -75,7 +75,7 @@ async function findTagWorkflowRun(
 
 /**
  * Where to follow the release: the package's versions on npm, and the GitHub Action that publishes it.
- * @param runLink The run of release-npm.yml that publishes it (or, if unknown, the page of release-npm.yml)
+ * @param runLink The run of the publishing workflow that publishes it (or, if unknown, the page of the publishing workflow)
  */
 function logProgress(packageName: string, runLink: string) {
   console.log('Progress:')

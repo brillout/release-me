@@ -1,5 +1,4 @@
-export { getCompanionPlatformPackages }
-export { getCompanionPlatformPackageOwners }
+export { getNpmPackagesWithCompanions }
 export { isPlatformPackageName }
 
 import { getPackageJson, type ReleaseMePackage } from '../../releaseMe.ts'
@@ -12,10 +11,17 @@ function isPlatformPackageName(packageName: string): boolean {
   return PLATFORM_PACKAGE_SUFFIX.test(packageName)
 }
 
-/**
- * Maps each companion platform binary package listed in `optionalDependencies` of `packages` with the exact same
- * version as its package (excluding packages already released directly by release-me) to its owning main package name.
- */
+// Assembles main package names, companion owner map, and main + sorted companion names in one manifest pass.
+function getNpmPackagesWithCompanions(
+  packages: ReleaseMePackage[],
+  includeCompanions: boolean,
+): { packageNames: string[]; companionOwners: Map<string, string>; allNpmPackageNames: string[] } {
+  const packageNames = packages.map(({ packageName }) => packageName)
+  const companionOwners = includeCompanions ? getCompanionPlatformPackageOwners(packages) : new Map<string, string>()
+  const allNpmPackageNames = [...packageNames, ...[...companionOwners.keys()].sort()]
+  return { packageNames, companionOwners, allNpmPackageNames }
+}
+
 function getCompanionPlatformPackageOwners(packages: ReleaseMePackage[]): Map<string, string> {
   const knownNames = new Set(packages.map(({ packageName }) => packageName))
   const owners = new Map<string, string>()
@@ -34,12 +40,4 @@ function getCompanionPlatformPackageOwners(packages: ReleaseMePackage[]): Map<st
     }
   }
   return owners
-}
-
-/**
- * Companion platform binary packages listed in `optionalDependencies` of `packages` with the exact same version as the
- * package itself (excluding packages already released directly by release-me).
- */
-function getCompanionPlatformPackages(packages: ReleaseMePackage[]): string[] {
-  return [...getCompanionPlatformPackageOwners(packages).keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }

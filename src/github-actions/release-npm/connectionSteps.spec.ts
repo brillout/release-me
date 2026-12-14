@@ -78,14 +78,14 @@ describe('createCommitReleaseStep()', () => {
     const trustedManual = getTrustedPublisherManual(['vike', 'vike-linux-x64'], repo, customWorkflow)
       .map((line) => pc.rm(line))
       .join('\n')
-    expect(trustedManual).toContain('Workflow filename     release.yml')
+    expect(trustedManual).toMatch(/Workflow filename\s+release\.yml/)
     expect(trustedManual).not.toContain('release-npm.yml')
     expect(trustedManual).not.toContain('Environment name')
 
     const prodManual = getTrustedPublisherManual(['vike'], repo, { ...customWorkflow, environment: 'production' })
       .map((line) => pc.rm(line))
       .join('\n')
-    expect(prodManual).toContain('Environment name      production')
+    expect(prodManual).toMatch(/Environment name\s+production/)
   })
 
   afterEach(() => {
@@ -94,7 +94,7 @@ describe('createCommitReleaseStep()', () => {
 
   it('dispatches only the owning wrapper package for a companion package and discloses the actual scope', async () => {
     const customWorkflow = { fileName: 'release.yml', filePath: '.github/workflows/release.yml' }
-    const connectCompanion = getConnectStep('cli-linux-x64', 'acme/cli', null, undefined, customWorkflow)
+    const connectCompanion = getConnectStep('cli-linux-x64', 'acme/cli', null, customWorkflow)
     const companionOwners = new Map([['cli-linux-x64', 'cli']])
     const step = createCommitReleaseStep({
       repo: 'acme/cli',
@@ -122,8 +122,8 @@ describe('createCommitReleaseStep()', () => {
 
   it('dispatches empty input and discloses all packages when every main package is covered', async () => {
     const customWorkflow = { fileName: 'release.yml', filePath: '.github/workflows/release.yml' }
-    const connectCompanion = getConnectStep('cli-linux-x64', 'acme/cli', null, undefined, customWorkflow)
-    const connectAnother = getConnectStep('another', 'acme/cli', null, undefined, customWorkflow)
+    const connectCompanion = getConnectStep('cli-linux-x64', 'acme/cli', null, customWorkflow)
+    const connectAnother = getConnectStep('another', 'acme/cli', null, customWorkflow)
     const companionOwners = new Map([['cli-linux-x64', 'cli']])
     const step = createCommitReleaseStep({
       repo: 'acme/cli',
@@ -146,6 +146,12 @@ describe('createCommitReleaseStep()', () => {
     expect(pc.rm(logSpy.mock.calls.map((c) => c.join(' ')).join('\n'))).toContain(
       'will commit-release all packages (cli, another, cli-linux-x64)',
     )
+    // Partial completion (only the companion connected) dispatches only its owner, never all packages
+    vi.mocked(runWorkflow).mockClear()
+    const partialOk = await step.run((s) => s === connectCompanion)
+    expect(partialOk).toBe(true)
+    expect(runWorkflow).toHaveBeenCalledTimes(1)
+    expect(runWorkflow).toHaveBeenCalledWith('acme/cli', 'release.yml', { commit_release__package_name: 'cli' })
     logSpy.mockRestore()
   })
 })

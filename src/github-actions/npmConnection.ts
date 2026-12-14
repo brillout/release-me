@@ -1,14 +1,14 @@
 export { npmConnection }
 
 // `$ pnpm exec release-me npm-connection` shows and fixes the npm <=> GitHub connections (npm's trusted publishers):
-// 1. Without login: whether each package's latest release was published by the connection of release-npm.yml (npm's registry).
-// 2. With login (2FA): the connections npm has (`$ npm trust list`), and whether they're the ones of release-npm.yml.
+// 1. Without login: whether each package's latest release was published by the connection of the publishing workflow (npm's registry).
+// 2. With login (2FA): the connections npm has (`$ npm trust list`), and whether they're the ones of the publishing workflow.
 // 3. The steps that fix them (see ./steps.ts): add the missing connections, commit-release to persist them, and delete
 //    the other ones (e.g. the ones of another workflow, or of another repository).
 // With --manual: only 1., then the manual steps (the user sets up the connections on npmjs.com).
 
 import pc from '@brillout/picocolors'
-import { getCompanionPlatformPackageOwners } from './release-npm/companionPackages.ts'
+import { getNpmPackagesWithCompanions } from './release-npm/companionPackages.ts'
 import { getCommitReleaseStep, getConnectStep, logConnected, type ConnectStep } from './release-npm/connectionSteps.ts'
 import { describeWorkflow, getPublishingStatus, type PublishingStatus } from './release-npm/npmRegistry.ts'
 import {
@@ -41,7 +41,6 @@ async function npmConnection({ manual }: { manual: boolean }) {
   assertInstalledAtRoot(monorepoRootDir)
   assertPnpm(monorepoRootDir)
   const packages = getReleaseMePackages(await getFilesInsideDir(monorepoRootDir))
-  const packageNames = packages.map(({ packageName }) => packageName)
   const repo = await getGitHubRepo(monorepoRootDir)
   assertUsage(repo, `${noGitHubRepoMessage}.`)
   const npmWorkflow = getNpmReleaseWorkflow(monorepoRootDir)
@@ -49,14 +48,11 @@ async function npmConnection({ manual }: { manual: boolean }) {
     npmWorkflow && (!npmWorkflow.isManaged || isWorkflowFileUpToDate(monorepoRootDir, releaseNpmWorkflowFile)),
     `${pc.bold(releaseNpmWorkflowFile.filePath)} is missing or outdated: run ${pc.bold(initCommand)} first.`,
   )
-  const companionOwners =
-    !npmWorkflow.isManaged && workflowFileHasExtraPackages(monorepoRootDir, npmWorkflow)
-      ? getCompanionPlatformPackageOwners(packages)
-      : new Map<string, string>()
-  const allNpmPackageNames = [
-    ...packageNames,
-    ...[...companionOwners.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-  ]
+  const includeCompanions = !npmWorkflow.isManaged && workflowFileHasExtraPackages(monorepoRootDir, npmWorkflow)
+  const { packageNames, companionOwners, allNpmPackageNames } = getNpmPackagesWithCompanions(
+    packages,
+    includeCompanions,
+  )
 
   // 1. npm's registry
   logTitle('npm trusted publisher', true)
@@ -180,7 +176,7 @@ function getFixSteps(
     const list = trustedPublishers?.get(packageName)
     if (!list) {
       if (status.status === 'not-in-use') {
-        connectSteps.push(getConnectStep(packageName, repo, npmUnavailableReason, undefined, workflowFile))
+        connectSteps.push(getConnectStep(packageName, repo, npmUnavailableReason, workflowFile))
       }
       continue
     }
@@ -191,8 +187,8 @@ function getFixSteps(
         packageName,
         repo,
         null,
-        getReplaceOld(packageName, old, repo, revoke, workflowFile),
         workflowFile,
+        getReplaceOld(packageName, old, repo, revoke, workflowFile),
       )
       connectSteps.push(connectStep)
     } else if (status.status !== 'in-use') {

@@ -10,7 +10,7 @@ import * as fs from 'fs'
 import pc from '@brillout/picocolors'
 import { generateGithubReleases } from './release-github/cli/generate-github-releases.ts'
 import { getGitHubToken } from './release-github/utils/github-env.ts'
-import { getCompanionPlatformPackageOwners } from './release-npm/companionPackages.ts'
+import { getNpmPackagesWithCompanions } from './release-npm/companionPackages.ts'
 import {
   getCommitReleaseStep,
   getConnectStep,
@@ -59,7 +59,6 @@ async function init(options: WorkflowFileOptions) {
     monorepoRootDir,
     getReleaseMePackages(filesMonorepo, { allowPrivate: true }),
   )
-  const packageNames = packages.map(({ packageName }) => packageName)
   const repo = await getGitHubRepo(monorepoRootDir)
 
   const { workflowFilesToInit, skipped } = getWorkflowFilesToInit(monorepoRootDir, options, packages.length > 1)
@@ -71,14 +70,15 @@ async function init(options: WorkflowFileOptions) {
     : !hasExplicitOptions
       ? getNpmReleaseWorkflow(monorepoRootDir)
       : null
-  const companionOwners =
-    npmWorkflow && !npmWorkflow.isManaged && workflowFileHasExtraPackages(monorepoRootDir, npmWorkflow)
-      ? getCompanionPlatformPackageOwners(packages)
-      : new Map<string, string>()
-  const allNpmPackageNames = [
-    ...packageNames,
-    ...[...companionOwners.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-  ]
+  const includeCompanions = !!(
+    npmWorkflow &&
+    !npmWorkflow.isManaged &&
+    workflowFileHasExtraPackages(monorepoRootDir, npmWorkflow)
+  )
+  const { packageNames, companionOwners, allNpmPackageNames } = getNpmPackagesWithCompanions(
+    packages,
+    includeCompanions,
+  )
   logWorkflowFiles(results, skipped, npmWorkflow)
   const releaseGitHubResult = results.find(({ workflowFile }) => workflowFile === releaseGitHubWorkflowFile)
   const changes = results.filter(({ status }) => status !== 'up-to-date')
@@ -298,7 +298,7 @@ async function getNpmSteps(packageNames: string[], repo: string | null, workflow
     }
     for (const { packageName, status } of statuses) {
       if (status !== 'in-use') {
-        connectSteps.push(getConnectStep(packageName, repo, notPossibleReasons[status], undefined, workflowFile))
+        connectSteps.push(getConnectStep(packageName, repo, notPossibleReasons[status], workflowFile))
       }
     }
   }

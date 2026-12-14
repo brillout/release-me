@@ -14,20 +14,20 @@ import { releaseNpmWorkflowFile, type WorkflowFileRef } from '../workflowFiles.t
 // The registry of trusted publishing
 const REGISTRY = 'https://registry.npmjs.org'
 const REGISTRY_TIMEOUT = 10_000
-// The dist-tags of the versions that release-npm.yml publishes (`commit`: unless npm let it remove it, see ./cli/workflow-release-npm.ts)
+// The dist-tags of the versions that the publishing workflow publishes (`commit`: unless npm let it remove it, see ./cli/workflow-release-npm.ts)
 const DIST_TAGS = ['latest', 'commit']
 
 type ProvenanceWorkflow = { repository?: string; path?: string }
 type PublishingStatus =
-  /** The release `version` was published by a trusted publisher (of release-npm.yml, if the release has provenance) */
+  /** The release `version` was published by a trusted publisher (of the publishing workflow, if the release has provenance) */
   | { status: 'in-use'; version: string; workflow: ProvenanceWorkflow | null }
-  /** The latest release `version` wasn't published by the trusted publisher of release-npm.yml */
+  /** The latest release `version` wasn't published by the trusted publisher of the publishing workflow */
   | {
       status: 'not-in-use'
       version: string
       /** The npm user who published it, e.g. `brillout` */
       publisher: string | null
-      /** The workflow of the trusted publisher that published it, if it isn't release-npm.yml (e.g. publish.yml) */
+      /** The workflow of the trusted publisher that published it, if it isn't the publishing workflow (e.g. publish.yml) */
       otherWorkflow: ProvenanceWorkflow | null
     }
   | { status: 'not-on-npm' }

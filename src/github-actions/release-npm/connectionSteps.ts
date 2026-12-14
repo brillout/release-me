@@ -26,9 +26,9 @@ function getConnectStep(
   packageName: string,
   repo: string,
   notPossibleReason: string | null,
+  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
   /** Upon failure, e.g. revoke the old trusted publisher (if npm allows only one) and retry */
   onFailure?: () => Promise<boolean>,
-  workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
 ): ConnectStep {
   return {
     packageName,
@@ -91,11 +91,9 @@ function createCommitReleaseStep({
   const getDispatchPackages = (packageNames: string[]) => [
     ...new Set(packageNames.map((p) => companionOwners?.get(p) ?? p)),
   ]
-  const isAllDispatched = (dispatchPackages: string[]) =>
-    allPackageNames.every((p) => dispatchPackages.includes(p)) ||
-    dispatchPackages.some((p) => !allPackageNames.includes(p))
+  const isAllDispatched = (dispatchPackages: string[]) => allPackageNames.every((p) => dispatchPackages.includes(p))
 
-  const allCandidateNames = [...new Set([...connectSteps.map(({ packageName }) => packageName), ...packagesToKeep])]
+  const allCandidateNames = getPackageNames(() => true)
   const candidateDispatch = getDispatchPackages(allCandidateNames)
   const candidateIsAll = isAllDispatched(candidateDispatch)
   const discloseScopeInLabel =
@@ -125,6 +123,7 @@ function createCommitReleaseStep({
       const packageNames = getPackageNames(isDone)
       const dispatchPackages = getDispatchPackages(packageNames)
       const isAll = isAllDispatched(dispatchPackages)
+      // Empty `commit_release__package_name` tells the workflow to commit-release all packages in one run
       for (const packageName of isAll ? [''] : dispatchPackages) {
         if (!(await runWorkflow(repo, workflowFile.fileName, { commit_release__package_name: packageName })))
           return false

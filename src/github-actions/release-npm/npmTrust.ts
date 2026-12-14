@@ -9,7 +9,7 @@ export { getOtpRequest }
 export { isNpmTrustSupported }
 export type { TrustedPublisher }
 
-// A package's trusted publisher is its npm <=> GitHub connection: it lets the GitHub Action release-npm.yml publish it.
+// A package's trusted publisher is its npm <=> GitHub connection: it lets the publishing workflow publish it.
 // `$ npm trust` lists, creates, and revokes trusted publishers, see https://docs.npmjs.com/cli/v11/commands/npm-trust
 // - It requires npm >= 11.15.0, an npm login, and 2FA (npm asks for it only if stdin and stdout are the terminal; the
 //   user can let npm skip 2FA for the next 5 minutes).
