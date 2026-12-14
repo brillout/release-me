@@ -127,12 +127,15 @@ That's it.
 
 Follow Conventional Commits ([conventionalcommits.org](https://www.conventionalcommits.org)) for proper `CHANGELOG.md` generation.
 
+- TODO/ai add ToC
+
 ### Basics
 
 `CHANGELOG.md` lists all commits prefixed with:
 
 - `fix:` => improves existing functionality (e.g. bug fix)
 - `feat:` => adds new functionality
+- TODO/ai add missing
 
 ### Breaking changes
 
