@@ -33,6 +33,7 @@ import { runCommand, assertUsage, logCommand, logDetail, logTitle, run, run__ret
 import { askConfirmation } from './utils/ask.ts'
 import { getGitTagPrefix, type GitTag, type GitTagPrefix } from './utils/gitTag.ts'
 import { getScopePackageNames } from './utils/commitScope.ts'
+import { headerPattern, breakingHeaderPattern } from './utils/commitHeader.ts'
 import {
   abortIfNotOnNpm,
   abortIfRepositoryMismatch,
@@ -351,6 +352,9 @@ async function writeChangeLog(
       // Skip revert commits.
       // - Modify revertPattern set by node_modules/conventional-changelog-angular/parserOpts.js to skip the default commit message upon `$ git revert`.
       revertPattern: /^revert:\s"?([\s\S]+?)"?\s*This reverts commit (\w*)\./i,
+      // Include the commits marked as breaking with `!`, e.g. `feat!: some feature` (see ./utils/commitHeader.ts)
+      headerPattern,
+      breakingHeaderPattern,
     },
   )
 

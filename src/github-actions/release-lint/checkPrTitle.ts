@@ -8,6 +8,8 @@ export type { PrTitleCheck }
 //   the CHANGELOG.md of each.
 // - A commit without scope (e.g. `fix: some commit`), with several packages: the CHANGELOG.md of each package whose root
 //   directory it modifies, which is error prone when it modifies several (see https://github.com/brillout/release-me/issues/50).
+// - A `!` marks a breaking change (e.g. `feat!: some feature`, `fix(some-package)!: some fix`): the same CHANGELOG.md
+//   files as without it (see ../../utils/commitHeader.ts).
 // The title fails the check if:
 // - It has no scope while the PR modifies several packages: it adds an entry to several CHANGELOG.md files.
 // - Its scope names something that isn't a package (e.g. a typo): no CHANGELOG.md includes it.
@@ -15,13 +17,13 @@ export type { PrTitleCheck }
 
 import pc from '@brillout/picocolors'
 import { getScopePackageNames } from '../../utils/commitScope.ts'
+import { breakingHeaderPattern, headerPattern } from '../../utils/commitHeader.ts'
 
 type Package = { packageName: string; packageRootDirRelative: string }
 type PrTitleCheck = { ok: boolean; message: string }
 
-// The commit message header of the `angular` preset (see node_modules/conventional-changelog-angular/src/parser.js)
-const headerPattern = /^(\w*)(?:\((.*)\))?: (.*)$/
-// The commit types that the `angular` preset adds to CHANGELOG.md (see node_modules/conventional-changelog-angular/src/writer.js)
+// The commit types that the `angular` preset adds to CHANGELOG.md (see node_modules/conventional-changelog-angular/src/writer.js).
+// It adds a breaking change whatever its type, e.g. `chore!: drop Node 18`.
 const changelogTypes = ['feat', 'fix', 'perf', 'revert']
 
 function checkPrTitle(
@@ -33,9 +35,11 @@ function checkPrTitle(
 ): PrTitleCheck {
   // Quoted: the GitHub Action shows the message as an annotation, without colors
   const titleLabel = pc.bold(`"${title}"`)
-  const match = headerPattern.exec(title.trim())
+  const header = title.trim()
+  const match = headerPattern.exec(header)
   const [, type, scope, subject] = match ?? []
-  if (!type || !changelogTypes.includes(type)) {
+  const isBreaking = breakingHeaderPattern.test(header)
+  if (!match || (!changelogTypes.includes(type!) && !isBreaking)) {
     return { ok: true, message: `The title ${titleLabel} doesn't add a CHANGELOG.md entry.` }
   }
   const packageNames = packages.map(({ packageName }) => packageName)
@@ -48,9 +52,12 @@ function checkPrTitle(
             changedFiles.some((filePath) => isInside(filePath, packageRootDirRelative)),
           )
           .map(({ packageName }) => packageName)
+  // The title with the given packages as scope, keeping the `!` of a breaking change
+  const titleWithScope = (scopePackageNames: string[]) =>
+    pc.bold(`"${type}(${scopePackageNames.join(',')})${isBreaking ? '!' : ''}: ${subject}"`)
   const fixScope = (scopePackageNames: string[]) =>
-    `Change the scope to the name of the package the change is about, or to the names of the packages separated by commas, e.g. ${pc.bold(
-      `"${type}(${scopePackageNames.join(',')}): ${subject}"`,
+    `Change the scope to the name of the package the change is about, or to the names of the packages separated by commas, e.g. ${titleWithScope(
+      scopePackageNames,
     )}.`
 
   if (scope) {
@@ -100,10 +107,10 @@ function checkPrTitle(
       ok: false,
       message: `The PR modifies several packages (${formatList(
         packagesModified,
-      )}), so the title ${titleLabel} adds an entry to the CHANGELOG.md of each. Add the name of the package the change is about as the title's scope, e.g. ${pc.bold(
-        `"${type}(${packagesModified[0]}): ${subject}"`,
-      )}, or, if the change is about each of them, their names separated by commas: ${pc.bold(
-        `"${type}(${packagesModified.join(',')}): ${subject}"`,
+      )}), so the title ${titleLabel} adds an entry to the CHANGELOG.md of each. Add the name of the package the change is about as the title's scope, e.g. ${titleWithScope(
+        [packagesModified[0]!],
+      )}, or, if the change is about each of them, their names separated by commas: ${titleWithScope(
+        packagesModified,
       )}.`,
     }
   }
