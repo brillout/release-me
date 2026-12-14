@@ -8,6 +8,7 @@ import {
   getWorkflowFilesToInit,
   hasWorkflowDispatch,
   publishesViaGitHubAction,
+  workflowFileAlwaysUsesExtraPackages,
   workflowFileHasExtraPackages,
   workflowFileRunsNpmRelease,
   type WorkflowFileOptions,
@@ -334,6 +335,69 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
       ].join('\n'),
     })
     expect(getNpmReleaseWorkflow(echoAndEnvRunDir)).toBe(null)
+  })
+  it('handles equal-column steps, flow step sequences, shell wrappers, heredocs, YAML aliases, and mixed extras', () => {
+    const equalIndentDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    environment: *deploy',
+        '    steps:',
+        '    - run: exec pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+      ].join('\n'),
+    })
+    const equalWf = getNpmReleaseWorkflow(equalIndentDir)
+    expect(equalWf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+      environment: 'dynamic',
+    })
+    expect(workflowFileHasExtraPackages(equalIndentDir, equalWf!)).toBe(true)
+    expect(workflowFileAlwaysUsesExtraPackages(equalIndentDir, equalWf!)).toBe(true)
+
+    const inlineStepsDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps: [{ run: "if [ -n $RELEASE_TAG ]; then pnpm exec release-me workflow-release-npm; fi" }]',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(inlineStepsDir)).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
+
+    const heredocDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: |',
+        '          cat >> "$GITHUB_STEP_SUMMARY" <<EOF',
+        '          pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+        '          EOF',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(heredocDir)).toBe(null)
+
+    const mixedExtrasDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: pnpm exec release-me workflow-release-npm',
+        '      - run: pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+      ].join('\n'),
+    })
+    const mixedWf = getNpmReleaseWorkflow(mixedExtrasDir)!
+    expect(workflowFileHasExtraPackages(mixedExtrasDir, mixedWf)).toBe(true)
+    expect(workflowFileAlwaysUsesExtraPackages(mixedExtrasDir, mixedWf)).toBe(false)
   })
 })
 

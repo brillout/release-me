@@ -92,11 +92,13 @@ async function generateGithubReleases({
 
 function assertLatestDefaultBranchCheckout(monorepoRootDir: string): void {
   const headSha = tryGitRevParse(monorepoRootDir, 'HEAD')
-  const originMainSha = tryGitRevParse(monorepoRootDir, `refs/remotes/origin/${DEFAULT_BRANCH}`)
+  const remoteMainSha =
+    tryGitLsRemoteHead(monorepoRootDir, DEFAULT_BRANCH) ??
+    tryGitRevParse(monorepoRootDir, `refs/remotes/origin/${DEFAULT_BRANCH}`)
   const isRerun = Number(process.env.GITHUB_RUN_ATTEMPT) > 1
-  if (headSha && originMainSha && headSha !== originMainSha) {
+  if (headSha && remoteMainSha && headSha !== remoteMainSha) {
     fail(
-      `HEAD (${headSha.slice(0, 7)}) is not the latest commit of origin/${DEFAULT_BRANCH} (${originMainSha.slice(
+      `HEAD (${headSha.slice(0, 7)}) is not the latest commit of origin/${DEFAULT_BRANCH} (${remoteMainSha.slice(
         0,
         7,
       )}): full CHANGELOG.md sync from an older snapshot would delete newer GitHub Releases. Check out ${pc.bold(
@@ -104,7 +106,7 @@ function assertLatestDefaultBranchCheckout(monorepoRootDir: string): void {
       )} or re-run on the latest commit.`,
     )
   }
-  if (isRerun && (!headSha || !originMainSha)) {
+  if (isRerun && (!headSha || !remoteMainSha)) {
     fail(
       `Refusing to run full CHANGELOG.md sync on a workflow rerun (GITHUB_RUN_ATTEMPT=${
         process.env.GITHUB_RUN_ATTEMPT
@@ -112,6 +114,21 @@ function assertLatestDefaultBranchCheckout(monorepoRootDir: string): void {
         `ref: ${DEFAULT_BRANCH}`,
       )} or run on the latest ${DEFAULT_BRANCH} commit.`,
     )
+  }
+}
+
+function tryGitLsRemoteHead(cwd: string, branch: string): string | null {
+  try {
+    const stdout = execFileSync('git', ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10_000,
+    }).trim()
+    const match = /^([0-9a-f]{40})\s+/i.exec(stdout)
+    return match ? match[1]! : null
+  } catch {
+    return null
   }
 }
 

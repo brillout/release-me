@@ -38,6 +38,7 @@ import {
   getWorkflowFilesToInit,
   releaseGitHubWorkflowFile,
   releaseNpmWorkflowFile,
+  workflowFileHasExtraPackages,
   writeWorkflowFiles,
   type NpmReleaseWorkflow,
   type WorkflowFile,
@@ -59,11 +60,6 @@ async function init(options: WorkflowFileOptions) {
     getReleaseMePackages(filesMonorepo, { allowPrivate: true }),
   )
   const packageNames = packages.map(({ packageName }) => packageName)
-  const companionOwners = getCompanionPlatformPackageOwners(packages)
-  const allNpmPackageNames = [
-    ...packageNames,
-    ...[...companionOwners.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-  ]
   const repo = await getGitHubRepo(monorepoRootDir)
 
   const { workflowFilesToInit, skipped } = getWorkflowFilesToInit(monorepoRootDir, options, packages.length > 1)
@@ -75,6 +71,14 @@ async function init(options: WorkflowFileOptions) {
     : !hasExplicitOptions
       ? getNpmReleaseWorkflow(monorepoRootDir)
       : null
+  const companionOwners =
+    npmWorkflow && !npmWorkflow.isManaged && workflowFileHasExtraPackages(monorepoRootDir, npmWorkflow)
+      ? getCompanionPlatformPackageOwners(packages)
+      : new Map<string, string>()
+  const allNpmPackageNames = [
+    ...packageNames,
+    ...[...companionOwners.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+  ]
   logWorkflowFiles(results, skipped, npmWorkflow)
   const releaseGitHubResult = results.find(({ workflowFile }) => workflowFile === releaseGitHubWorkflowFile)
   const changes = results.filter(({ status }) => status !== 'up-to-date')

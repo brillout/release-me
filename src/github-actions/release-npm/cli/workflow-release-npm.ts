@@ -89,6 +89,15 @@ async function workflowReleaseNpm(options?: { extraPackages?: string[] }) {
   for (const packageRootDir of getPackagesToBuild(toPublish, getWorkspacePackages(filesMonorepo))) {
     await build(packageRootDir)
   }
+  // Ensure the build didn't overwrite any staged extra package's validated version
+  for (const extra of extrasToPublish) {
+    const versionAfterBuild = getPackageJson(extra.packageRootDir).packageJson.version
+    if (versionAfterBuild !== extra.version) {
+      fail(
+        `Build overwrote staged extra package ${extra.packageName}'s version from ${extra.version} to ${versionAfterBuild}. Stage extra packages before running workflow-release-npm and don't regenerate them during pnpm run build.`,
+      )
+    }
+  }
   const published: string[] = []
   // Publish staged extra packages (e.g. platform binary packages) before the main package(s) that depend on them
   for (const pkg of [...extrasToPublish, ...toPublish]) {

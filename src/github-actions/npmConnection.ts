@@ -29,6 +29,7 @@ import {
   getNpmReleaseWorkflow,
   isWorkflowFileUpToDate,
   releaseNpmWorkflowFile,
+  workflowFileHasExtraPackages,
   type WorkflowFileRef,
 } from './workflowFiles.ts'
 import { assertInstalledAtRoot, getFilesInsideDir, getMonorepoRootDir, getReleaseMePackages } from '../releaseMe.ts'
@@ -41,11 +42,6 @@ async function npmConnection({ manual }: { manual: boolean }) {
   assertPnpm(monorepoRootDir)
   const packages = getReleaseMePackages(await getFilesInsideDir(monorepoRootDir))
   const packageNames = packages.map(({ packageName }) => packageName)
-  const companionOwners = getCompanionPlatformPackageOwners(packages)
-  const allNpmPackageNames = [
-    ...packageNames,
-    ...[...companionOwners.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-  ]
   const repo = await getGitHubRepo(monorepoRootDir)
   assertUsage(repo, `${noGitHubRepoMessage}.`)
   const npmWorkflow = getNpmReleaseWorkflow(monorepoRootDir)
@@ -53,6 +49,14 @@ async function npmConnection({ manual }: { manual: boolean }) {
     npmWorkflow && (!npmWorkflow.isManaged || isWorkflowFileUpToDate(monorepoRootDir, releaseNpmWorkflowFile)),
     `${pc.bold(releaseNpmWorkflowFile.filePath)} is missing or outdated: run ${pc.bold(initCommand)} first.`,
   )
+  const companionOwners =
+    !npmWorkflow.isManaged && workflowFileHasExtraPackages(monorepoRootDir, npmWorkflow)
+      ? getCompanionPlatformPackageOwners(packages)
+      : new Map<string, string>()
+  const allNpmPackageNames = [
+    ...packageNames,
+    ...[...companionOwners.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+  ]
 
   // 1. npm's registry
   logTitle('npm trusted publisher', true)

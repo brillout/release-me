@@ -234,6 +234,9 @@ jobs:
 
   sync_github_releases:
     if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == 'main'
+    concurrency:
+      group: sync-github-releases
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -253,8 +256,8 @@ jobs:
 ```
 
 - `@brillout/release-me` automatically discovers a single custom `.github/workflows/*.{yml,yaml}` file that runs `pnpm exec release-me workflow-release-npm` and/or `pnpm exec release-me generate-github-releases`, and `init` leaves it untouched.
-- `--extra-packages <dirs...>` publishes staged companion packages (such as platform binary packages) before the main package(s), keeping exact-version platform `optionalDependencies` in sync on stable releases when your custom workflow uses `--extra-packages`, validating their versions before publishing, and bumping matching extras and pins on commit releases.
-- `$ pnpm exec release-me npm-connection` (and `init`) automatically connects exact-version platform `optionalDependencies` packages (e.g. `my-pkg-linux-x64`, `@scope/my-pkg-darwin-arm64`) to your custom workflow (respecting its job `environment:`, if any) alongside the main package.
+- `--extra-packages <dirs...>` publishes staged companion packages (such as platform binary packages) before the main package(s), keeping exact-version platform `optionalDependencies` in sync on stable releases when every `workflow-release-npm` step in your custom workflow uses `--extra-packages`, validating their versions before publishing, and bumping matching extras and pins on commit releases.
+- `$ pnpm exec release-me npm-connection` (and `init`) automatically connects exact-version platform `optionalDependencies` packages (e.g. `my-pkg-linux-x64`, `@scope/my-pkg-darwin-arm64`) to your custom `--extra-packages` workflow (respecting its concrete job `environment:`, if any) alongside the main package.
 
 <br/>
 

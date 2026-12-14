@@ -8,6 +8,7 @@ export { releaseGitHubWorkflowFile }
 export { releaseNpmWorkflowFile }
 export { updateWorkflowFilesForCommitRelease }
 export { updateWorkflowFilesForStableRelease }
+export { workflowFileAlwaysUsesExtraPackages }
 export { workflowFileHasExtraPackages }
 export { workflowFileRunsNpmRelease }
 export { writeWorkflowFiles }
@@ -135,14 +136,33 @@ function workflowFileRunsNpmRelease(monorepoRootDir: string, workflowFile: Workf
   return isReleaseMeWorkflowFile(readFile(path.join(monorepoRootDir, workflowFile.filePath)), releaseNpmWorkflowFile)
 }
 
-/** Whether `workflowFile` invokes `pnpm exec release-me workflow-release-npm` with `--extra-packages` */
+/** Whether `workflowFile` invokes `pnpm exec release-me workflow-release-npm` with `--extra-packages` in at least one step */
 function workflowFileHasExtraPackages(monorepoRootDir: string, workflowFile: WorkflowFileRef): boolean {
-  const matchingJobs = findMatchingJobs(
-    readFile(path.join(monorepoRootDir, workflowFile.filePath)),
-    releaseNpmWorkflowFile,
+  const cmds = getMatchingWorkflowCommands(monorepoRootDir, workflowFile, releaseNpmWorkflowFile)
+  return cmds.some((tokens) =>
+    tokens.some((token) => token === '--extra-packages' || token.startsWith('--extra-packages=')),
   )
-  return matchingJobs.some((job) =>
-    job.runCommands.some((cmd) => runCommandHasFlag(cmd, releaseNpmWorkflowFile.command, '--extra-packages')),
+}
+
+/** Whether every `pnpm exec release-me workflow-release-npm` invocation in `workflowFile` passes `--extra-packages` */
+function workflowFileAlwaysUsesExtraPackages(monorepoRootDir: string, workflowFile: WorkflowFileRef): boolean {
+  const cmds = getMatchingWorkflowCommands(monorepoRootDir, workflowFile, releaseNpmWorkflowFile)
+  return (
+    cmds.length > 0 &&
+    cmds.every((tokens) =>
+      tokens.some((token) => token === '--extra-packages' || token.startsWith('--extra-packages=')),
+    )
+  )
+}
+
+function getMatchingWorkflowCommands(
+  monorepoRootDir: string,
+  workflowFile: WorkflowFileRef,
+  expected: WorkflowFile,
+): string[][] {
+  const matchingJobs = findMatchingJobs(readFile(path.join(monorepoRootDir, workflowFile.filePath)), expected)
+  return matchingJobs.flatMap((job) =>
+    job.runCommands.flatMap((cmd) => getMatchingCommandTokens(cmd, expected.command)),
   )
 }
 
@@ -410,7 +430,9 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
 
     if (skipNestedIndent !== null && indent <= skipNestedIndent) skipNestedIndent = null
     if (inEnvironmentMappingIndent !== null && indent <= inEnvironmentMappingIndent) inEnvironmentMappingIndent = null
-    if (inStepsIndent !== null && indent <= inStepsIndent) inStepsIndent = null
+    if (inStepsIndent !== null && (indent < inStepsIndent || (indent === inStepsIndent && !/^-\s/.test(trimmed)))) {
+      inStepsIndent = null
+    }
 
     if (indent === 0 && !/^-\s/.test(trimmed)) {
       const topKeyMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
@@ -497,6 +519,12 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
         const prop = unquoteYamlScalar(jobPropMatch[1]!)
         const rest = jobPropMatch[2]!.trim()
         if (prop === 'steps') {
+          if (rest.startsWith('[')) {
+            const { value, nextIndex } = readFlowCollection(lines, i, rest, '[', ']')
+            for (const runCmd of extractRunsFromFlowSequence(value)) currentJob.runCommands.push(runCmd)
+            i = nextIndex
+            continue
+          }
           inStepsIndent = indent
           i++
           continue
@@ -580,6 +608,16 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
 }
 
 function readFlowMapping(lines: string[], startIndex: number, initial: string): { value: string; nextIndex: number } {
+  return readFlowCollection(lines, startIndex, initial, '{', '}')
+}
+
+function readFlowCollection(
+  lines: string[],
+  startIndex: number,
+  initial: string,
+  open: '{' | '[',
+  close: '}' | ']',
+): { value: string; nextIndex: number } {
   let collected = initial
   let j = startIndex
   while (j < lines.length) {
@@ -601,9 +639,9 @@ function readFlowMapping(lines: string[], startIndex: number, initial: string): 
         inSingle = true
       } else if (ch === '"') {
         inDouble = true
-      } else if (ch === '{') {
+      } else if (ch === open) {
         depth++
-      } else if (ch === '}') {
+      } else if (ch === close) {
         if (--depth === 0) {
           closed = true
           break
@@ -615,6 +653,53 @@ function readFlowMapping(lines: string[], startIndex: number, initial: string): 
     if (j < lines.length) collected += ' ' + stripYamlComment(lines[j]!).trim()
   }
   return { value: collected, nextIndex: j }
+}
+
+function extractRunsFromFlowSequence(sequence: string): string[] {
+  const inner = sequence.trim()
+  if (!inner.startsWith('[') || !inner.endsWith(']')) return []
+  const body = inner.slice(1, -1)
+  const runs: string[] = []
+  let i = 0
+  while (i < body.length) {
+    while (i < body.length && /[\s,]/.test(body[i]!)) i++
+    if (i >= body.length) break
+    if (body[i] === '{') {
+      const start = i
+      let depth = 0
+      let inSingle = false
+      let inDouble = false
+      while (i < body.length) {
+        const ch = body[i]!
+        if (inSingle) {
+          if (ch === "'") {
+            if (body[i + 1] === "'") i++
+            else inSingle = false
+          }
+        } else if (inDouble) {
+          if (ch === '\\') i++
+          else if (ch === '"') inDouble = false
+        } else if (ch === "'") {
+          inSingle = true
+        } else if (ch === '"') {
+          inDouble = true
+        } else if (ch === '{') {
+          depth++
+        } else if (ch === '}') {
+          if (--depth === 0) {
+            i++
+            break
+          }
+        }
+        i++
+      }
+      const run = extractRunFromFlowMapping(body.slice(start, i))
+      if (run !== null) runs.push(run)
+      continue
+    }
+    i++
+  }
+  return runs
 }
 
 function extractRunFromFlowMapping(mapping: string): string | null {
@@ -780,43 +865,57 @@ function parseEnvironmentField(rest: string): string | 'dynamic' | undefined {
 }
 
 function parseEnvironmentValue(raw: string): string | 'dynamic' | undefined {
-  const value = raw.trim()
+  let value = raw.trim()
+  if (!value) return undefined
+  if (value.startsWith('*')) return 'dynamic'
+  // Strip YAML anchor prefix (`&anchor value`)
+  value = value.replace(/^&\S+\s+/, '').trim()
   if (!value) return undefined
   if (value.includes('${{')) return 'dynamic'
-  return value
+  return unquoteYamlScalar(value)
 }
 
 function runCommandMatches(script: string, command: string): boolean {
   return getMatchingCommandTokens(script, command).length > 0
 }
 
-function runCommandHasFlag(script: string, command: string, flag: string): boolean {
-  return getMatchingCommandTokens(script, command).some((tokens) =>
-    tokens.some((token) => token === flag || token.startsWith(`${flag}=`)),
-  )
-}
-
 function getMatchingCommandTokens(script: string, command: string): string[][] {
   const expected = command.split(' ')
   const logicalLines: string[] = []
   let current = ''
+  const pendingHeredocs: { delimiter: string; stripTabs: boolean }[] = []
   for (const rawLine of script.split('\n')) {
+    if (pendingHeredocs.length > 0) {
+      const active = pendingHeredocs[0]!
+      const candidate = active.stripTabs ? rawLine.replace(/^\t+/, '') : rawLine
+      if (candidate === active.delimiter) pendingHeredocs.shift()
+      continue
+    }
     const stripped = stripShellComment(rawLine)
     current = current ? `${current} ${stripped.trimStart()}` : stripped
     if (/\\$/.test(current.trimEnd())) {
       current = current.trimEnd().slice(0, -1)
     } else {
+      for (const hd of extractHeredocDelimiters(current)) pendingHeredocs.push(hd)
       logicalLines.push(current)
       current = ''
     }
   }
   if (current) logicalLines.push(current)
   const matches: string[][] = []
+  const shellPrefixes = new Set(['then', 'do', 'else', 'elif', 'exec', 'command', '!'])
   for (const line of logicalLines) {
     for (const segment of splitShellCommands(line)) {
       const tokens = tokenizeShellSegment(segment)
       let start = 0
-      while (start < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[start]!)) start++
+      while (start < tokens.length) {
+        const tok = tokens[start]!
+        if (shellPrefixes.has(tok) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
+          start++
+          continue
+        }
+        break
+      }
       const cmdTokens = tokens.slice(start)
       if (cmdTokens.length >= expected.length && expected.every((tok, idx) => cmdTokens[idx] === tok)) {
         matches.push(cmdTokens)
@@ -824,6 +923,45 @@ function getMatchingCommandTokens(script: string, command: string): string[][] {
     }
   }
   return matches
+}
+
+function extractHeredocDelimiters(line: string): { delimiter: string; stripTabs: boolean }[] {
+  const delimiters: { delimiter: string; stripTabs: boolean }[] = []
+  let inSingle = false
+  let inDouble = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!
+    if (inSingle) {
+      if (ch === "'") inSingle = false
+    } else if (inDouble) {
+      if (ch === '\\') i++
+      else if (ch === '"') inDouble = false
+    } else if (ch === "'") {
+      inSingle = true
+    } else if (ch === '"') {
+      inDouble = true
+    } else if (ch === '<' && line[i + 1] === '<' && line[i + 2] !== '<') {
+      i += 2
+      let stripTabs = false
+      if (line[i] === '-') {
+        stripTabs = true
+        i++
+      }
+      while (i < line.length && /[ \t]/.test(line[i]!)) i++
+      let delimiter = ''
+      if (line[i] === "'" || line[i] === '"') {
+        const quote = line[i++]!
+        while (i < line.length && line[i] !== quote) delimiter += line[i++]!
+      } else {
+        while (i < line.length && !/[\s;|&<>()]/.test(line[i]!)) {
+          if (line[i] === '\\' && i + 1 < line.length) i++
+          delimiter += line[i++]!
+        }
+      }
+      if (delimiter) delimiters.push({ delimiter, stripTabs })
+    }
+  }
+  return delimiters
 }
 
 function splitShellCommands(line: string): string[] {

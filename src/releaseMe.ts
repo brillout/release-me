@@ -46,7 +46,7 @@ import {
   getNpmReleaseWorkflow,
   updateWorkflowFilesForCommitRelease,
   updateWorkflowFilesForStableRelease,
-  workflowFileHasExtraPackages,
+  workflowFileAlwaysUsesExtraPackages,
   type NpmReleaseWorkflow,
 } from './github-actions/workflowFiles.ts'
 import { DEFAULT_BRANCH } from './github-actions/utils/git.ts'
@@ -146,7 +146,7 @@ async function releaseMe(args: CliArgs, packageRootDir: string) {
   updatePackageJsonVersion(packageRootDir, versionNew)
 
   await updateDependencies(packageName, versionNew, versionOld, filesMonorepo)
-  if (npmWorkflow && !npmWorkflow.isManaged && workflowFileHasExtraPackages(monorepoRootDir, npmWorkflow)) {
+  if (npmWorkflow && !npmWorkflow.isManaged && workflowFileAlwaysUsesExtraPackages(monorepoRootDir, npmWorkflow)) {
     updateCompanionOptionalDependencies(
       packageRootDir,
       versionOld,
