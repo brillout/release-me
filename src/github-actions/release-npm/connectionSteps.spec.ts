@@ -74,5 +74,11 @@ describe('createCommitReleaseStep()', () => {
       .join('\n')
     expect(trustedManual).toContain('Workflow filename     release.yml')
     expect(trustedManual).not.toContain('release-npm.yml')
+    expect(trustedManual).not.toContain('Environment name')
+
+    const prodManual = getTrustedPublisherManual(['vike'], repo, { ...customWorkflow, environment: 'production' })
+      .map((line) => pc.rm(line))
+      .join('\n')
+    expect(prodManual).toContain('Environment name      production')
   })
 })

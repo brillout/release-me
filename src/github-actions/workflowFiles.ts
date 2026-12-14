@@ -1,6 +1,7 @@
 export { getGitHubReleaseWorkflow }
 export { getNpmReleaseWorkflow }
 export { getWorkflowFilesToInit }
+export { hasWorkflowDispatch }
 export { isWorkflowFileUpToDate }
 export { publishesViaGitHubAction }
 export { releaseGitHubWorkflowFile }
@@ -77,7 +78,10 @@ const workflowFiles = [releaseNpmWorkflowFile, releaseGitHubWorkflowFile, releas
 
 const thisPackageRootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
-type WorkflowFileRef = Pick<WorkflowFile, 'fileName' | 'filePath'>
+type WorkflowFileRef = Pick<WorkflowFile, 'fileName' | 'filePath'> & {
+  /** GitHub Actions job `environment` name, or `'dynamic'` when defined via an expression (`${{ ... }}`) */
+  environment?: string | 'dynamic'
+}
 type NpmReleaseWorkflow = WorkflowFileRef & { isManaged: boolean }
 
 /**
@@ -102,16 +106,32 @@ function getResolvedWorkflow(monorepoRootDir: string, workflowFile: WorkflowFile
   const matches = fileNames
     .filter((fileName) => fileName.endsWith('.yml') || fileName.endsWith('.yaml'))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .filter((fileName) => isReleaseMeWorkflowFile(readFile(path.join(workflowsDir, fileName)), workflowFile))
+    .map((fileName) => ({
+      fileName,
+      matchingJobs: findMatchingJobs(readFile(path.join(workflowsDir, fileName)), workflowFile),
+    }))
+    .filter(({ matchingJobs }) => matchingJobs.length > 0)
   if (matches.length > 1) {
-    const filePaths = matches.map((fileName) => getWorkflowFilePath(fileName)).join(', ')
+    const filePaths = matches.map(({ fileName }) => getWorkflowFilePath(fileName)).join(', ')
     throw new Error(
       pc.red(pc.bold(`Multiple GitHub Actions run ${workflowFile.command}: ${filePaths}. Keep only one.`)),
     )
   }
-  const [fileName] = matches
-  if (!fileName) return null
-  return { fileName, filePath: getWorkflowFilePath(fileName), isManaged: false }
+  const [match] = matches
+  if (!match) return null
+  const environment = getWorkflowEnvironment(match.matchingJobs)
+  return {
+    fileName: match.fileName,
+    filePath: getWorkflowFilePath(match.fileName),
+    isManaged: false,
+    ...(environment ? { environment } : {}),
+  }
+}
+
+/** Whether `workflowFile` declares a `workflow_dispatch` trigger under `on:` */
+function hasWorkflowDispatch(monorepoRootDir: string, workflowFile: WorkflowFileRef): boolean {
+  const content = readFile(path.join(monorepoRootDir, workflowFile.filePath))
+  return content !== null && workflowHasDispatch(content)
 }
 
 /**
@@ -326,5 +346,389 @@ function readFile(filePath: string): string | null {
 }
 
 function isReleaseMeWorkflowFile(content: string | null, workflowFile: WorkflowFile): content is string {
-  return content !== null && content.includes(workflowFile.command)
+  return findMatchingJobs(content, workflowFile).length > 0
+}
+
+type ParsedJob = {
+  runCommands: string[]
+  environment?: string | 'dynamic'
+}
+
+function findMatchingJobs(content: string | null, workflowFile: WorkflowFile): ParsedJob[] {
+  if (content === null) return []
+  return parseWorkflowJobs(content).filter((job) =>
+    job.runCommands.some((cmd) => runCommandMatches(cmd, workflowFile.command)),
+  )
+}
+
+function getWorkflowEnvironment(matchingJobs: ParsedJob[]): string | 'dynamic' | undefined {
+  const environments = new Set(matchingJobs.map((job) => job.environment))
+  if (environments.size > 1) return 'dynamic'
+  return [...environments][0]
+}
+
+function parseWorkflowJobs(content: string): ParsedJob[] {
+  const lines = content.split('\n')
+  const jobs: ParsedJob[] = []
+  const topLevelJob: ParsedJob = { runCommands: [] }
+  let inJobsSection = false
+  let jobIndent: number | null = null
+  let currentJob: ParsedJob | null = null
+  let inStepsIndent: number | null = null
+  let inEnvironmentMappingIndent: number | null = null
+  let skipNestedIndent: number | null = null
+
+  let i = 0
+  while (i < lines.length) {
+    const stripped = stripYamlComment(lines[i]!)
+    if (stripped.trim() === '') {
+      i++
+      continue
+    }
+    const indent = getIndent(stripped)
+    const trimmed = stripped.trim()
+
+    if (skipNestedIndent !== null && indent <= skipNestedIndent) skipNestedIndent = null
+    if (inEnvironmentMappingIndent !== null && indent <= inEnvironmentMappingIndent) inEnvironmentMappingIndent = null
+    if (inStepsIndent !== null && indent <= inStepsIndent) inStepsIndent = null
+
+    if (indent === 0 && !/^-\s/.test(trimmed)) {
+      const topKeyMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
+      if (topKeyMatch) {
+        const topKey = unquoteYamlScalar(topKeyMatch[1]!)
+        if (topKey === 'jobs') {
+          inJobsSection = true
+          jobIndent = null
+          currentJob = null
+          i++
+          continue
+        }
+        if (topKey !== 'run') {
+          inJobsSection = false
+          jobIndent = null
+          currentJob = null
+          const block = readBlockScalar(lines, i, 0, topKeyMatch[2]!.trim())
+          i = block ? block.nextIndex : i + 1
+          continue
+        }
+      }
+    }
+
+    if (inJobsSection && indent > 0) {
+      if (jobIndent === null) jobIndent = indent
+      if (indent === jobIndent) {
+        currentJob = { runCommands: [] }
+        jobs.push(currentJob)
+        inStepsIndent = null
+        inEnvironmentMappingIndent = null
+        skipNestedIndent = null
+        i++
+        continue
+      }
+      if (currentJob && inEnvironmentMappingIndent !== null && indent > inEnvironmentMappingIndent) {
+        const nameMatch = /^(?:name|'name'|"name")\s*:(.*)$/.exec(trimmed)
+        if (nameMatch) {
+          const rest = nameMatch[1]!.trim()
+          const block = readBlockScalar(lines, i, indent, rest)
+          const rawVal = block ? block.value : unquoteYamlScalar(rest)
+          currentJob.environment = parseEnvironmentValue(rawVal)
+          i = block ? block.nextIndex : i + 1
+          continue
+        }
+        i++
+        continue
+      }
+      if (currentJob && inStepsIndent === null && indent > jobIndent) {
+        const jobPropMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
+        if (jobPropMatch) {
+          const prop = unquoteYamlScalar(jobPropMatch[1]!)
+          const rest = jobPropMatch[2]!.trim()
+          if (prop === 'steps') {
+            inStepsIndent = indent
+            i++
+            continue
+          }
+          if (prop === 'environment') {
+            if (!rest) {
+              inEnvironmentMappingIndent = indent
+              i++
+              continue
+            }
+            const block = readBlockScalar(lines, i, indent, rest)
+            if (block) {
+              currentJob.environment = parseEnvironmentValue(block.value)
+              i = block.nextIndex
+              continue
+            }
+            currentJob.environment = parseEnvironmentField(rest)
+            i++
+            continue
+          }
+        }
+      }
+    }
+
+    if (skipNestedIndent !== null && indent > skipNestedIndent) {
+      const nestedMatch = /^(?:-\s+)?(?:[A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
+      const block = nestedMatch ? readBlockScalar(lines, i, indent, nestedMatch[1]!.trim()) : null
+      i = block ? block.nextIndex : i + 1
+      continue
+    }
+
+    const seqPrefix = /^-\s+/.exec(trimmed)
+    const keyIndent = seqPrefix ? indent + seqPrefix[0].length : indent
+    const afterDash = seqPrefix ? trimmed.slice(seqPrefix[0].length) : trimmed
+    const keyMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(afterDash)
+    if (!keyMatch) {
+      i++
+      continue
+    }
+    const key = unquoteYamlScalar(keyMatch[1]!)
+    const rest = keyMatch[2]!.trim()
+
+    if (inStepsIndent !== null && (key === 'with' || key === 'env')) {
+      skipNestedIndent = keyIndent
+      i++
+      continue
+    }
+
+    const block = readBlockScalar(lines, i, keyIndent, rest)
+    if (block) {
+      if (key === 'run') (currentJob ?? topLevelJob).runCommands.push(block.value)
+      i = block.nextIndex
+      continue
+    }
+
+    if (key === 'run') {
+      const { value, nextIndex } = readSingleOrMultilineScalar(lines, i, keyIndent, rest)
+      ;(currentJob ?? topLevelJob).runCommands.push(value)
+      i = nextIndex
+      continue
+    }
+
+    i++
+  }
+
+  if (topLevelJob.runCommands.length > 0) jobs.push(topLevelJob)
+  return jobs
+}
+
+function readSingleOrMultilineScalar(
+  lines: string[],
+  startIndex: number,
+  keyIndent: number,
+  rest: string,
+): { value: string; nextIndex: number } {
+  if (
+    (rest.length >= 2 && rest.startsWith("'") && rest.endsWith("'")) ||
+    (rest.length >= 2 && rest.startsWith('"') && rest.endsWith('"'))
+  ) {
+    return { value: unquoteYamlScalar(rest), nextIndex: startIndex + 1 }
+  }
+  const parts = rest ? [rest] : []
+  let j = startIndex + 1
+  while (j < lines.length) {
+    const nextStripped = stripYamlComment(lines[j]!)
+    if (nextStripped.trim() === '') break
+    if (getIndent(nextStripped) <= keyIndent) break
+    parts.push(nextStripped.trim())
+    j++
+  }
+  return { value: unquoteYamlScalar(parts.join(' ')), nextIndex: j }
+}
+
+function readBlockScalar(
+  lines: string[],
+  headerIndex: number,
+  keyIndent: number,
+  header: string,
+): { value: string; nextIndex: number } | null {
+  const match = /^([|>])(?:([+-])([1-9])?|([1-9])([+-])?)?$/.exec(header)
+  if (!match) return null
+  const style = match[1]!
+  const explicitIndentStr = match[3] ?? match[4]
+  let blockIndent: number | null = explicitIndentStr ? keyIndent + Number(explicitIndentStr) : null
+  const rawLines: string[] = []
+  let i = headerIndex + 1
+  while (i < lines.length) {
+    const line = lines[i]!
+    if (line.trim() === '') {
+      rawLines.push('')
+      i++
+      continue
+    }
+    const indent = getIndent(line)
+    if (blockIndent === null) {
+      if (indent <= keyIndent) break
+      blockIndent = indent
+    } else if (indent < blockIndent) {
+      break
+    }
+    rawLines.push(line)
+    i++
+  }
+  while (rawLines.length > 0 && rawLines[rawLines.length - 1] === '') rawLines.pop()
+  if (blockIndent === null) return { value: '', nextIndex: i }
+  const stripped = rawLines.map((line) => (line === '' ? '' : line.slice(blockIndent!)))
+  if (style === '|') return { value: stripped.join('\n'), nextIndex: i }
+  // YAML folded block scalar (`>`): join consecutive normal lines with a space; preserve blank and more-indented breaks
+  let value = ''
+  let pendingEmpty = 0
+  let prevWasMoreIndented = false
+  for (const line of stripped) {
+    if (line === '') {
+      pendingEmpty++
+      continue
+    }
+    const isMoreIndented = /^[ \t]/.test(line)
+    if (value === '') {
+      value = line
+    } else if (pendingEmpty > 0) {
+      value += '\n'.repeat(pendingEmpty) + line
+    } else if (isMoreIndented || prevWasMoreIndented) {
+      value += '\n' + line
+    } else {
+      value += ' ' + line
+    }
+    pendingEmpty = 0
+    prevWasMoreIndented = isMoreIndented
+  }
+  return { value, nextIndex: i }
+}
+
+function parseEnvironmentField(rest: string): string | 'dynamic' | undefined {
+  if (rest.startsWith('{') && rest.endsWith('}')) {
+    const match = /(?:^|[{,\s])(?:name|'name'|"name")\s*:\s*([^,}]+)/.exec(rest)
+    return match ? parseEnvironmentValue(unquoteYamlScalar(match[1]!)) : undefined
+  }
+  return parseEnvironmentValue(unquoteYamlScalar(rest))
+}
+
+function parseEnvironmentValue(raw: string): string | 'dynamic' | undefined {
+  const value = raw.trim()
+  if (!value) return undefined
+  if (value.includes('${{')) return 'dynamic'
+  return value
+}
+
+function runCommandMatches(script: string, command: string): boolean {
+  const logicalLines: string[] = []
+  let current = ''
+  for (const rawLine of script.split('\n')) {
+    const stripped = stripShellComment(rawLine)
+    current = current ? `${current} ${stripped.trimStart()}` : stripped
+    if (/\\$/.test(current.trimEnd())) {
+      current = current.trimEnd().slice(0, -1)
+    } else {
+      logicalLines.push(current)
+      current = ''
+    }
+  }
+  if (current) logicalLines.push(current)
+  return logicalLines.some((line) => line.replace(/[ \t]+/g, ' ').includes(command))
+}
+
+function workflowHasDispatch(content: string): boolean {
+  const lines = content.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const stripped = stripYamlComment(lines[i]!)
+    if (stripped.trim() === '' || getIndent(stripped) !== 0) continue
+    const match = /^(?:on|'on'|"on")\s*:(.*)$/.exec(stripped)
+    if (!match) continue
+    const inline = match[1]!.trim()
+    if (inline) {
+      if (inline.startsWith('[')) {
+        let collected = inline
+        let j = i
+        while (!collected.includes(']') && j + 1 < lines.length) {
+          j++
+          collected += ' ' + stripYamlComment(lines[j]!).trim()
+        }
+        const closeIdx = collected.indexOf(']')
+        const inside = closeIdx >= 0 ? collected.slice(1, closeIdx) : collected.slice(1)
+        return inside.split(',').some((item) => unquoteYamlScalar(item) === 'workflow_dispatch')
+      }
+      return unquoteYamlScalar(inline) === 'workflow_dispatch'
+    }
+    let childIndent: number | null = null
+    for (let j = i + 1; j < lines.length; j++) {
+      const childStripped = stripYamlComment(lines[j]!)
+      if (childStripped.trim() === '') continue
+      const indent = getIndent(childStripped)
+      if (indent === 0) break
+      if (childIndent === null) childIndent = indent
+      if (indent !== childIndent) continue
+      const childTrimmed = childStripped.trim()
+      const listMatch = /^-\s+(.+)$/.exec(childTrimmed)
+      if (listMatch && unquoteYamlScalar(listMatch[1]!) === 'workflow_dispatch') return true
+      const keyMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:/.exec(childTrimmed)
+      if (keyMatch && unquoteYamlScalar(keyMatch[1]!) === 'workflow_dispatch') return true
+    }
+    return false
+  }
+  return false
+}
+
+function getIndent(line: string): number {
+  return line.length - line.trimStart().length
+}
+
+function stripYamlComment(line: string): string {
+  let inSingle = false
+  let inDouble = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (inSingle) {
+      if (ch === "'") {
+        if (line[i + 1] === "'") i++
+        else inSingle = false
+      }
+    } else if (inDouble) {
+      if (ch === '\\') i++
+      else if (ch === '"') inDouble = false
+    } else if (ch === "'") {
+      inSingle = true
+    } else if (ch === '"') {
+      inDouble = true
+    } else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]!))) {
+      return line.slice(0, i)
+    }
+  }
+  return line
+}
+
+function stripShellComment(line: string): string {
+  let inSingle = false
+  let inDouble = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (inSingle) {
+      if (ch === "'") inSingle = false
+    } else if (inDouble) {
+      if (ch === '\\') i++
+      else if (ch === '"') inDouble = false
+    } else if (ch === "'") {
+      inSingle = true
+    } else if (ch === '"') {
+      inDouble = true
+    } else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]!))) {
+      return line.slice(0, i)
+    }
+  }
+  return line
+}
+
+function unquoteYamlScalar(raw: string): string {
+  const trimmed = raw.trim()
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replace(/''/g, "'")
+  }
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      return JSON.parse(trimmed) as string
+    } catch {
+      return trimmed.slice(1, -1)
+    }
+  }
+  return trimmed
 }

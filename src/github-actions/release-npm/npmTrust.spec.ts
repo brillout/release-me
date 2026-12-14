@@ -58,6 +58,42 @@ describe('isExpectedTrustedPublisher()', () => {
     expect(isExpectedTrustedPublisher({ ...expected, file: 'release.yml' }, 'vikejs/vike', customWorkflow)).toBe(true)
     expect(isExpectedTrustedPublisher(expected, 'vikejs/vike', customWorkflow)).toBe(false)
   })
+  it('respects concrete and dynamic job environments on custom workflows', () => {
+    const prodWorkflow = {
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      environment: 'production',
+    }
+    expect(
+      isExpectedTrustedPublisher(
+        { ...expected, file: 'release.yml', environment: 'production' },
+        'vikejs/vike',
+        prodWorkflow,
+      ),
+    ).toBe(true)
+    expect(isExpectedTrustedPublisher({ ...expected, file: 'release.yml' }, 'vikejs/vike', prodWorkflow)).toBe(false)
+    expect(
+      isExpectedTrustedPublisher(
+        { ...expected, file: 'release.yml', environment: 'staging' },
+        'vikejs/vike',
+        prodWorkflow,
+      ),
+    ).toBe(false)
+
+    const dynamicWorkflow = {
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      environment: 'dynamic' as const,
+    }
+    expect(
+      isExpectedTrustedPublisher(
+        { ...expected, file: 'release.yml', environment: 'production' },
+        'vikejs/vike',
+        dynamicWorkflow,
+      ),
+    ).toBe(true)
+    expect(isExpectedTrustedPublisher({ ...expected, file: 'release.yml' }, 'vikejs/vike', dynamicWorkflow)).toBe(true)
+  })
 })
 
 describe('getOtpRequest()', () => {

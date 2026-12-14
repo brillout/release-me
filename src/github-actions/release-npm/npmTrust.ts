@@ -93,6 +93,10 @@ async function createTrustedPublisher(
   workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
 ): Promise<boolean> {
   await throttle()
+  const environmentArgs =
+    workflowFile.environment && workflowFile.environment !== 'dynamic'
+      ? ['--environment', workflowFile.environment]
+      : []
   return runNpm([
     'trust',
     'github',
@@ -101,6 +105,7 @@ async function createTrustedPublisher(
     workflowFile.fileName,
     '--repository',
     repo,
+    ...environmentArgs,
     '--allow-publish',
     // npm doesn't ask to confirm (release-me already asked)
     '--yes',
@@ -217,12 +222,17 @@ function isExpectedTrustedPublisher(
   workflowFile: WorkflowFileRef = releaseNpmWorkflowFile,
 ): boolean {
   const { type, repository, file, environment, permissions } = trustedPublisher
+  const isExpectedEnvironment =
+    workflowFile.environment === 'dynamic'
+      ? true
+      : workflowFile.environment
+        ? environment === workflowFile.environment
+        : !environment
   return (
     (type ?? 'github') === 'github' &&
     repository?.toLowerCase() === repo.toLowerCase() &&
     file === workflowFile.fileName &&
-    // The release workflow doesn't use a GitHub environment
-    !environment &&
+    isExpectedEnvironment &&
     // `--allow-publish`
     (!permissions || permissions.includes('createPackage'))
   )

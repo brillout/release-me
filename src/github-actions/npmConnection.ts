@@ -248,10 +248,14 @@ function logPublishingStatus(packageName: string, status: PublishingStatus, work
       : status.publisher
         ? pc.bold(status.publisher)
         : 'someone else'
+    const expectedWorkflow =
+      workflowFile.environment && workflowFile.environment !== 'dynamic'
+        ? `${pc.bold(workflowFile.fileName)} (environment ${pc.bold(workflowFile.environment)})`
+        : pc.bold(workflowFile.fileName)
     console.log(
-      `${pc.red('❌')} ${pkg}: ${pc.bold(status.version)} was published by ${by}, not by the connection of ${pc.bold(
-        workflowFile.fileName,
-      )} ${accessLink}`,
+      `${pc.red('❌')} ${pkg}: ${pc.bold(
+        status.version,
+      )} was published by ${by}, not by the connection of ${expectedWorkflow} ${accessLink}`,
     )
   } else if (status.status === 'not-on-npm') {
     console.log(
@@ -298,12 +302,19 @@ async function readTrustedPublishers(
       console.log(`${pc.red('❌')} ${pc.cyan(packageName)} has no connection`)
       continue
     }
+    const expected = [
+      repo,
+      workflowFile.fileName,
+      workflowFile.environment && workflowFile.environment !== 'dynamic' && `environment ${workflowFile.environment}`,
+    ]
+      .filter(Boolean)
+      .join(' ')
     for (const t of list) {
       const isExpected = isExpectedTrustedPublisher(t, repo, workflowFile)
       console.log(
         `${isExpected ? pc.green('✅') : pc.red('❌')} ${pc.cyan(packageName)}: connection ${pc.bold(
           describeTrustedPublisher(t),
-        )}${isExpected ? '' : ` ${pc.dim(`(not ${repo} ${workflowFile.fileName})`)}`}`,
+        )}${isExpected ? '' : ` ${pc.dim(`(not ${expected})`)}`}`,
       )
     }
   }

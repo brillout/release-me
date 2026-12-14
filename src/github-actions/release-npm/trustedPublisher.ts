@@ -16,14 +16,22 @@ function getTrustedPublisherSteps(
     links.length === 1 ? [`   1. Go to ${links[0]}`] : ['   1. Go to:', ...links.map((link) => `        ${link}`)]
   steps.push(`   2. Under ${pc.bold('Trusted Publisher')}, click ${pc.bold('GitHub Actions')} and fill in:`)
   // The fields of npm's form
-  const fields = [
+  const fields: [string, string][] = [
     ['Organization or user', owner ?? '<owner>'],
     ['Repository', repoName ?? '<repo>'],
     ['Workflow filename', workflowFile.fileName],
+    ...(workflowFile.environment
+      ? [
+          ['Environment name', workflowFile.environment === 'dynamic' ? '<environment>' : workflowFile.environment] as [
+            string,
+            string,
+          ],
+        ]
+      : []),
     ['Allow npm publish', '✅'],
     // `$ npm dist-tag rm` removes the dist-tag that `$ npm publish` requires for commit releases (see ./cli/workflow-release-npm.ts)
     ['Allow npm dist-tag', '✅'],
-  ] as const
+  ]
   for (const [label, value] of fields) {
     steps.push(`        ${label.padEnd(22)}${pc.bold(value)}`)
   }

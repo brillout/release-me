@@ -6,6 +6,7 @@ import {
   getGitHubReleaseWorkflow,
   getNpmReleaseWorkflow,
   getWorkflowFilesToInit,
+  hasWorkflowDispatch,
   publishesViaGitHubAction,
   type WorkflowFileOptions,
 } from './workflowFiles.ts'
@@ -133,5 +134,158 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
     expect(() => getNpmReleaseWorkflow(dir)).toThrow(
       /\.github\/workflows\/release-a\.yaml, \.github\/workflows\/release-b\.yml/,
     )
+  })
+  it('ignores YAML and shell comments and recognizes folded and block run scalars', () => {
+    const commentedDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      # - run: pnpm exec release-me workflow-release-npm',
+        '      - run: echo ok # pnpm exec release-me workflow-release-npm',
+        '      - run: |',
+        '          # pnpm exec release-me workflow-release-npm',
+        '          pnpm exec release-me generate-github-releases',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(commentedDir)).toBe(null)
+    expect(publishesViaGitHubAction(commentedDir)).toBe(false)
+    expect(getGitHubReleaseWorkflow(commentedDir)).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
+
+    const foldedDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: >-',
+        '          pnpm exec release-me',
+        '          workflow-release-npm --extra-packages npm-dist/cli-*',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(foldedDir)).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
+
+    const literalDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: |',
+        '          # publish step',
+        '          pnpm exec release-me   workflow-release-npm',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(literalDir)).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
+
+    const quotedDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    steps:',
+        '      - run: "pnpm exec release-me workflow-release-npm"',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(quotedDir)).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
+  })
+  it('extracts concrete, mapping, and dynamic job environment on custom npm workflows', () => {
+    const plainEnvDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  build:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: pnpm run build',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    environment: production',
+        '    steps:',
+        '      - run: pnpm exec release-me workflow-release-npm',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(plainEnvDir)).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+      environment: 'production',
+    })
+
+    const mappingEnvDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    environment:',
+        '      name: npm-release',
+        '      url: https://www.npmjs.com',
+        '    steps:',
+        '      - run: pnpm exec release-me workflow-release-npm',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(mappingEnvDir)).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+      environment: 'npm-release',
+    })
+
+    const dynamicEnvDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    environment: ${{ inputs.env }}',
+        '    steps:',
+        '      - run: pnpm exec release-me workflow-release-npm',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(dynamicEnvDir)).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+      environment: 'dynamic',
+    })
+  })
+})
+
+describe('hasWorkflowDispatch()', () => {
+  const ref = { fileName: 'release.yml', filePath: '.github/workflows/release.yml' }
+  it('detects workflow_dispatch under on: in mapping, sequence, and scalar forms and ignores comments', () => {
+    expect(hasWorkflowDispatch(createRepo({ 'release.yml': 'on:\n  push:\n  workflow_dispatch:\n' }), ref)).toBe(true)
+    expect(hasWorkflowDispatch(createRepo({ 'release.yml': 'on: [push, workflow_dispatch]\n' }), ref)).toBe(true)
+    expect(hasWorkflowDispatch(createRepo({ 'release.yml': 'on: workflow_dispatch\n' }), ref)).toBe(true)
+    expect(
+      hasWorkflowDispatch(
+        createRepo({
+          'release.yml': [
+            'on:',
+            '  push:',
+            '    tags: ["v*"]',
+            '  # workflow_dispatch:',
+            'jobs:',
+            '  publish:',
+            '    if: github.event_name == "workflow_dispatch"',
+          ].join('\n'),
+        }),
+        ref,
+      ),
+    ).toBe(false)
   })
 })
