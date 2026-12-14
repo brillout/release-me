@@ -13,6 +13,7 @@ import {
   workflowFileRunsNpmRelease,
   type WorkflowFileOptions,
 } from './workflowFiles.ts'
+import { isExpectedTrustedPublisher } from './release-npm/npmTrust.ts'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -265,6 +266,64 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
     })
     expect(workflowFileHasExtraPackages(nestedEnvVarDir, nestedWorkflow!)).toBe(true)
     expect(workflowFileRunsNpmRelease(nestedEnvVarDir, nestedWorkflow!)).toBe(true)
+
+    const multilineFlowEnvDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', [
+        'environment: {',
+        '  name: production,',
+        '  url: https://example.com',
+        '}',
+      ]),
+    })
+    const multilineFlowWf = getNpmReleaseWorkflow(multilineFlowEnvDir)!
+    expect(multilineFlowWf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+      environment: 'production',
+    })
+
+    const anchoredBlockEnvDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', [
+        'environment: &deploy',
+        '  name: production',
+        '  url: https://example.com',
+      ]),
+    })
+    const anchoredBlockWf = getNpmReleaseWorkflow(anchoredBlockEnvDir)!
+    expect(anchoredBlockWf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+      environment: 'production',
+    })
+
+    const prodPublisher = {
+      id: '123',
+      type: 'github',
+      file: 'release.yml',
+      repository: 'brillout/release-me',
+      environment: 'production',
+    }
+    expect(isExpectedTrustedPublisher(prodPublisher, 'brillout/release-me', multilineFlowWf)).toBe(true)
+    expect(isExpectedTrustedPublisher(prodPublisher, 'brillout/release-me', anchoredBlockWf)).toBe(true)
+
+    const unclosedFlowEnvDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: pnpm exec release-me workflow-release-npm',
+        '    environment: {',
+      ].join('\n'),
+    })
+    expect(getNpmReleaseWorkflow(unclosedFlowEnvDir)?.environment).toBe('dynamic')
+
+    const bareAnchorEnvDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', ['environment: &deploy']),
+    })
+    expect(getNpmReleaseWorkflow(bareAnchorEnvDir)?.environment).toBeUndefined()
   })
   it('handles flow mappings, quoted executables, and ignores echoed commands and job-level env.run', () => {
     const flowDir = createRepo({
@@ -365,6 +424,60 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
     const mixedWf = getNpmReleaseWorkflow(mixedExtrasDir)!
     expect(workflowFileHasExtraPackages(mixedExtrasDir, mixedWf)).toBe(true)
     expect(workflowFileAlwaysUsesExtraPackages(mixedExtrasDir, mixedWf)).toBe(false)
+  })
+  it('recognizes shell condition commands (if, if !, while, until) for managed updates and custom routing while excluding text', () => {
+    const managedConditionDir = createRepo({
+      'release-npm.yml': publishJob([
+        '- run: |',
+        '    if pnpm exec release-me workflow-release-npm; then',
+        '      echo published',
+        '    else',
+        '      exit 1',
+        '    fi',
+      ]),
+    })
+    expect(getFileNames(managedConditionDir, {}, false)).toEqual({ toInit: ['release-npm.yml'], skipped: [] })
+    expect(getNpmReleaseWorkflow(managedConditionDir)).toEqual({
+      fileName: 'release-npm.yml',
+      filePath: '.github/workflows/release-npm.yml',
+      isManaged: true,
+    })
+
+    const customNegatedConditionDir = createRepo({
+      'release.yml': publishJob([
+        '- run: if ! pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*; then exit 1; fi',
+        '- run: until pnpm exec release-me generate-github-releases; do sleep 1; done',
+      ]),
+    })
+    const customWf = getNpmReleaseWorkflow(customNegatedConditionDir)!
+    expect(customWf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
+    expect(publishesViaGitHubAction(customNegatedConditionDir)).toBe(true)
+    expect(workflowFileRunsNpmRelease(customNegatedConditionDir, customWf)).toBe(true)
+    expect(workflowFileHasExtraPackages(customNegatedConditionDir, customWf)).toBe(true)
+    expect(workflowFileAlwaysUsesExtraPackages(customNegatedConditionDir, customWf)).toBe(true)
+    expect(getGitHubReleaseWorkflow(customNegatedConditionDir)).toEqual(customWf)
+    expect(getFileNames(customNegatedConditionDir, {}, false)).toEqual({ toInit: [], skipped: [] })
+
+    const whileConditionDir = createRepo({
+      'release.yml': publishJob('- run: while pnpm exec release-me workflow-release-npm; do break; done'),
+    })
+    expect(getNpmReleaseWorkflow(whileConditionDir)?.fileName).toBe('release.yml')
+
+    const excludedConditionDir = createRepo({
+      'release.yml': publishJob([
+        '- run: echo "if pnpm exec release-me workflow-release-npm; then ok; fi"',
+        '- run: |',
+        '    # if ! pnpm exec release-me workflow-release-npm; then exit 1; fi',
+        '    cat <<EOF',
+        '    if pnpm exec release-me workflow-release-npm; then echo ok; fi',
+        '    EOF',
+      ]),
+    })
+    expect(getNpmReleaseWorkflow(excludedConditionDir)).toBe(null)
   })
 })
 

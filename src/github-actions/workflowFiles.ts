@@ -484,8 +484,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
       if (nameMatch) {
         const rest = nameMatch[1]!.trim()
         const block = readBlockScalar(lines, i, indent, rest)
-        const rawVal = block ? block.value : unquoteYamlScalar(rest)
-        currentJob.environment = parseEnvironmentValue(rawVal)
+        currentJob.environment = parseEnvironmentValue(block ? block.value : rest)
         i = block ? block.nextIndex : i + 1
         continue
       }
@@ -517,18 +516,25 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
           continue
         }
         if (prop === 'environment') {
-          if (!rest) {
+          const envRest = stripLeadingYamlAnchor(rest)
+          if (!envRest) {
             inEnvironmentMappingIndent = indent
             i++
             continue
           }
-          const block = readBlockScalar(lines, i, indent, rest)
+          if (envRest.startsWith('{')) {
+            const { value, nextIndex } = readFlowCollection(lines, i, envRest, '}')
+            currentJob.environment = parseEnvironmentFlowMapping(value)
+            i = nextIndex
+            continue
+          }
+          const block = readBlockScalar(lines, i, indent, envRest)
           if (block) {
             currentJob.environment = parseEnvironmentValue(block.value)
             i = block.nextIndex
             continue
           }
-          currentJob.environment = parseEnvironmentField(rest)
+          currentJob.environment = parseEnvironmentValue(envRest)
           i++
           continue
         }
@@ -788,23 +794,29 @@ function readBlockScalar(
   return { value, nextIndex: i }
 }
 
-function parseEnvironmentField(rest: string): string | 'dynamic' | undefined {
-  if (rest.startsWith('{') && rest.endsWith('}')) {
-    const match = /(?:^|[{,\s])(?:name|'name'|"name")\s*:\s*([^,}]+)/.exec(rest)
-    return match ? parseEnvironmentValue(unquoteYamlScalar(match[1]!)) : undefined
-  }
-  return parseEnvironmentValue(unquoteYamlScalar(rest))
+function stripLeadingYamlAnchor(raw: string): string {
+  const match = /^&[^\s,[\]{}]+(?:\s+(.*))?$/.exec(raw.trim())
+  return match ? (match[1] ?? '').trim() : raw.trim()
+}
+
+function parseEnvironmentFlowMapping(mapping: string): string | 'dynamic' | undefined {
+  const trimmed = mapping.trim()
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return 'dynamic'
+  const rawName = extractRawFieldFromFlowMapping(trimmed, 'name')
+  return rawName === null ? undefined : parseEnvironmentValue(rawName)
 }
 
 function parseEnvironmentValue(raw: string): string | 'dynamic' | undefined {
-  let value = raw.trim()
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  if (trimmed.startsWith('*')) return 'dynamic'
+  const value = stripLeadingYamlAnchor(trimmed)
   if (!value) return undefined
-  if (value.startsWith('*')) return 'dynamic'
-  // Strip YAML anchor prefix (`&anchor value`)
-  value = value.replace(/^&\S+\s+/, '').trim()
-  if (!value) return undefined
-  if (value.includes('${{')) return 'dynamic'
-  return unquoteYamlScalar(value)
+  if (value.startsWith('*') || value.startsWith('{') || value.startsWith('[')) return 'dynamic'
+  const unquoted = unquoteYamlScalar(value)
+  if (!unquoted) return undefined
+  if (unquoted.includes('${{')) return 'dynamic'
+  return unquoted
 }
 
 function getMatchingCommandTokens(script: string, command: string): string[][] {
@@ -831,7 +843,7 @@ function getMatchingCommandTokens(script: string, command: string): string[][] {
   }
   if (current) logicalLines.push(current)
   const matches: string[][] = []
-  const shellPrefixes = new Set(['then', 'do', 'else', 'elif', 'exec', 'command', '!'])
+  const shellPrefixes = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', 'exec', 'command', '!'])
   for (const line of logicalLines) {
     for (const segment of splitShellCommands(line)) {
       const tokens = tokenizeShellSegment(segment)
