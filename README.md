@@ -125,7 +125,7 @@ That's it.
 
 ## Conventional Commits
 
-Follow Conventional Commits ([conventionalcommits.org](https://www.conventionalcommits.org)) for proper `CHANGELOG.md` generation.
+For proper `CHANGELOG.md` generation, you must follow [Conventional Commits](https://www.conventionalcommits.org).
 
 [Basics](#basics)\
 [Breaking changes](#breaking-changes)\
