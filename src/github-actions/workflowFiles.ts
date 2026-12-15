@@ -1,6 +1,7 @@
 export { getGitHubReleaseWorkflow }
 export { getNpmReleaseWorkflow }
 export { getWorkflowFilesToInit }
+export { hasDryRunGitHubReleaseWorkflow }
 export { hasWorkflowDispatch }
 export { isWorkflowFileUpToDate }
 export { publishesViaGitHubAction }
@@ -172,6 +173,27 @@ function getNpmReleaseWorkflow(monorepoRootDir: string): ResolvedWorkflow | null
 
 function getGitHubReleaseWorkflow(monorepoRootDir: string): ResolvedWorkflow | null {
   return getResolvedWorkflow(monorepoRootDir, releaseGitHubWorkflowFile)
+}
+
+/** Whether a custom workflow runs `pnpm exec release-me generate-github-releases --dry-run` */
+function hasDryRunGitHubReleaseWorkflow(monorepoRootDir: string): boolean {
+  const workflowsDir = path.join(monorepoRootDir, '.github/workflows')
+  let fileNames: string[]
+  try {
+    fileNames = fs.readdirSync(workflowsDir)
+  } catch {
+    return false
+  }
+  return fileNames
+    .filter(
+      (fileName) =>
+        (fileName.endsWith('.yml') || fileName.endsWith('.yaml')) && fileName !== releaseGitHubWorkflowFile.fileName,
+    )
+    .some((fileName) =>
+      findMatchingJobs(readFile(path.join(workflowsDir, fileName)), releaseGitHubWorkflowFile, {
+        includeDryRun: true,
+      }).some((job) => job.commands.some((tokens) => tokens.includes('--dry-run'))),
+    )
 }
 
 /** Whether the repository publishes to npm via a GitHub Action (instead of locally) */
@@ -383,13 +405,17 @@ type MatchedJob = {
   environment?: string | 'dynamic'
 }
 
-function findMatchingJobs(content: string | null, workflowFile: WorkflowFile): MatchedJob[] {
+function findMatchingJobs(
+  content: string | null,
+  workflowFile: WorkflowFile,
+  { includeDryRun = false }: { includeDryRun?: boolean } = {},
+): MatchedJob[] {
   if (content === null) return []
   const matched: MatchedJob[] = []
   for (const job of parseWorkflowJobs(content)) {
     const commands = job.runCommands
       .flatMap((cmd) => getMatchingCommandTokens(cmd, workflowFile.command))
-      .filter((tokens) => workflowFile.option !== 'github' || !tokens.includes('--dry-run'))
+      .filter((tokens) => includeDryRun || workflowFile.option !== 'github' || !tokens.includes('--dry-run'))
     if (commands.length > 0) matched.push({ commands, environment: job.environment })
   }
   return matched

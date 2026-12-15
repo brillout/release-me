@@ -12,6 +12,7 @@ import { syncPackage, type SyncContext } from '../sync-github-releases/sync-pack
 import { createReleasesClientFromEnv, getGitHubToken, getPushedFiles, getRepo } from '../utils/github-env.ts'
 import {
   getGitHubReleaseWorkflow,
+  hasDryRunGitHubReleaseWorkflow,
   hasWorkflowDispatch,
   isWorkflowFileUpToDate,
   releaseGitHubWorkflowFile,
@@ -38,8 +39,9 @@ async function generateGithubReleases({
   const githubWorkflow = getGitHubReleaseWorkflow(monorepoRootDir)
   if (
     process.env.GITHUB_ACTIONS &&
-    (!githubWorkflow ||
-      (githubWorkflow.isManaged && !isWorkflowFileUpToDate(monorepoRootDir, releaseGitHubWorkflowFile)))
+    (githubWorkflow
+      ? githubWorkflow.isManaged && !isWorkflowFileUpToDate(monorepoRootDir, releaseGitHubWorkflowFile)
+      : !(dryRun && hasDryRunGitHubReleaseWorkflow(monorepoRootDir)))
   ) {
     fail(releaseGitHubWorkflowFile.outdated)
   }

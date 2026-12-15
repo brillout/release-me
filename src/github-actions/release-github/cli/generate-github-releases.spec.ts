@@ -362,6 +362,55 @@ describe('generate-github-releases CLI guards', () => {
     expect(dirtyChangelog.output).toContain('in the working tree')
   })
 
+  it('allows a lone preview-only --dry-run workflow in Actions only with --dry-run, and ignores it for local dispatch and alongside release.yml', () => {
+    const previewWorkflow = [
+      'on: [workflow_dispatch]',
+      'jobs:',
+      '  preview:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - run: pnpm exec release-me generate-github-releases --dry-run',
+      '',
+    ].join('\n')
+    const fixture = createFixtureRepo({ 'preview.yml': previewWorkflow })
+    attachBareRemote(fixture.dir, fixture.repoDir, 'origin')
+    const headSha = commitAndPush(fixture.repoDir, 'initial', 'origin')
+    git(fixture.repoDir, ['tag', 'v1.0.0'])
+
+    const ciEnv = {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_TOKEN: 'dummy',
+      GITHUB_REF_TYPE: 'branch',
+      GITHUB_REF_NAME: 'main',
+      GITHUB_EVENT_NAME: 'workflow_dispatch',
+      GITHUB_SHA: headSha,
+    }
+
+    const dryRunRes = runGenerateGithubReleases(fixture, ciEnv, ['--dry-run'])
+    expect(dryRunRes.status, dryRunRes.output).toBe(0)
+    expect(dryRunRes.apiRequests).toHaveLength(1)
+    expect(dryRunRes.apiRequests[0]?.method).toBe('GET')
+
+    const realRunRes = runGenerateGithubReleases(fixture, ciEnv)
+    expect(realRunRes.status).toBe(1)
+    expect(realRunRes.apiRequests).toEqual([])
+    expect(realRunRes.output).toContain("release-github.yml doesn't match")
+
+    const localNoToken = runGenerateGithubReleases(fixture, {})
+    expect(localNoToken.status).toBe(1)
+    expect(localNoToken.apiRequests).toEqual([])
+    expect(localNoToken.output).toContain('GITHUB_TOKEN')
+    expect(localNoToken.output).not.toContain('Run workflow')
+    expect(localNoToken.output).not.toContain('preview.yml')
+
+    fs.writeFileSync(path.join(fixture.repoDir, '.github/workflows/release.yml'), syncWorkflow([], true))
+    const combinedSha = commitAndPush(fixture.repoDir, 'add release.yml', 'origin')
+    const alongsideRes = runGenerateGithubReleases(fixture, { ...ciEnv, GITHUB_SHA: combinedSha }, ['--dry-run'])
+    expect(alongsideRes.status, alongsideRes.output).toBe(0)
+    expect(alongsideRes.output).not.toContain('Multiple GitHub Actions')
+    expect(alongsideRes.apiRequests).toHaveLength(1)
+  })
+
   it.each([
     {
       name: 'combined workflow beside managed release-npm.yml',

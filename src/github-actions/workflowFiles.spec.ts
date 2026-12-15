@@ -6,6 +6,7 @@ import {
   getGitHubReleaseWorkflow,
   getNpmReleaseWorkflow,
   getWorkflowFilesToInit,
+  hasDryRunGitHubReleaseWorkflow,
   hasWorkflowDispatch,
   publishesViaGitHubAction,
   workflowFileAlwaysUsesExtraPackages,
@@ -948,10 +949,16 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
       ].join('\n'),
     })
     expect(getGitHubReleaseWorkflow(dryRunOnlyDir)).toBe(null)
+    expect(hasDryRunGitHubReleaseWorkflow(dryRunOnlyDir)).toBe(true)
     expect(getFileNames(dryRunOnlyDir, {}, false)).toEqual({
       toInit: ['release-npm.yml', 'release-github.yml'],
       skipped: [],
     })
+
+    const managedDryRunDir = createRepo({
+      'release-github.yml': publishJob('- run: pnpm exec release-me generate-github-releases --dry-run'),
+    })
+    expect(hasDryRunGitHubReleaseWorkflow(managedDryRunDir)).toBe(false)
 
     const previewPlusRealDir = createRepo({
       'preview.yml': publishJob('- run: pnpm exec release-me generate-github-releases --dry-run'),
