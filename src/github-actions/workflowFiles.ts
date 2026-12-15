@@ -480,6 +480,14 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     }
 
     if (inEnvironmentMappingIndent !== null && indent > inEnvironmentMappingIndent) {
+      const envRest = stripLeadingYamlAnchor(trimmed)
+      if (envRest.startsWith('{')) {
+        const { value, nextIndex } = readFlowCollection(lines, i, envRest, '}')
+        currentJob.environment = parseEnvironmentFlowMapping(value)
+        inEnvironmentMappingIndent = null
+        i = nextIndex
+        continue
+      }
       const nameMatch = /^(?:name|'name'|"name")\s*:(.*)$/.exec(trimmed)
       if (nameMatch) {
         const rest = nameMatch[1]!.trim()

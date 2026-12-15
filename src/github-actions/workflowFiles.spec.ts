@@ -308,6 +308,47 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
     expect(isExpectedTrustedPublisher(prodPublisher, 'brillout/release-me', multilineFlowWf)).toBe(true)
     expect(isExpectedTrustedPublisher(prodPublisher, 'brillout/release-me', anchoredBlockWf)).toBe(true)
 
+    const nextLineFlowEnvDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', [
+        'environment:',
+        '  { name: production, url: https://example.com }',
+      ]),
+    })
+    const nextLineFlowWf = getNpmReleaseWorkflow(nextLineFlowEnvDir)!
+    expect(nextLineFlowWf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+      environment: 'production',
+    })
+    expect(isExpectedTrustedPublisher(prodPublisher, 'brillout/release-me', nextLineFlowWf)).toBe(true)
+
+    const nextLineMultilineFlowEnvDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', [
+        'environment:',
+        '  &deploy {',
+        '    name: production,',
+        '    url: https://example.com',
+        '  }',
+      ]),
+    })
+    const nextLineMultilineFlowWf = getNpmReleaseWorkflow(nextLineMultilineFlowEnvDir)!
+    expect(nextLineMultilineFlowWf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+      environment: 'production',
+    })
+    expect(isExpectedTrustedPublisher(prodPublisher, 'brillout/release-me', nextLineMultilineFlowWf)).toBe(true)
+
+    const nextLineDynamicFlowEnvDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', [
+        'environment:',
+        '  { name: ${{ inputs.env }}, url: https://example.com }',
+      ]),
+    })
+    expect(getNpmReleaseWorkflow(nextLineDynamicFlowEnvDir)?.environment).toBe('dynamic')
+
     const unclosedFlowEnvDir = createRepo({
       'release.yml': [
         'jobs:',
