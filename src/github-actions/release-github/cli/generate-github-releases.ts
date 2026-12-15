@@ -185,19 +185,27 @@ function getVerificationRemote(cwd: string): string {
   )
 }
 
-function tryGitRemotes(cwd: string): string[] | null {
+function tryGit(cwd: string, args: string[], options?: { timeout?: number; maxBuffer?: number }): string | null {
   try {
-    return execFileSync('git', ['remote'], {
+    return execFileSync('git', args, {
       cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      ...options,
     })
-      .split('\n')
-      .map((name) => name.trim())
-      .filter(Boolean)
   } catch {
     return null
   }
+}
+
+function tryGitRemotes(cwd: string): string[] | null {
+  const stdout = tryGit(cwd, ['remote'])
+  return stdout === null
+    ? null
+    : stdout
+        .split('\n')
+        .map((name) => name.trim())
+        .filter(Boolean)
 }
 
 function getRemoteChangelogCandidatePaths(monorepoRootDir: string, packagesToSync: SyncPackage[]): string[] {
@@ -216,80 +224,38 @@ function doWorkingChangelogsMatchRef(
   ref: string,
   changelogPaths: string[],
 ): 'unchanged' | 'changed' | 'error' {
-  try {
-    for (const changelogPath of changelogPaths) {
-      const tracked = execFileSync('git', ['ls-tree', '--name-only', ref, '--', changelogPath], {
-        cwd,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }).trim()
-      if (tracked === '') return 'changed'
-      const committed = execFileSync('git', ['cat-file', 'blob', `${ref}:${changelogPath}`], {
-        cwd,
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }).replace(/\r\n/g, '\n')
+  for (const changelogPath of changelogPaths) {
+    const tracked = tryGit(cwd, ['--literal-pathspecs', 'ls-tree', '--name-only', ref, '--', changelogPath])
+    if (tracked === null) return 'error'
+    if (tracked.trim() === '') return 'changed'
+    const committed = tryGit(cwd, ['cat-file', 'blob', `${ref}:${changelogPath}`], { maxBuffer: 64 * 1024 * 1024 })
+    if (committed === null) return 'error'
+    try {
       const onDisk = fs.readFileSync(path.join(cwd, changelogPath), 'utf8').replace(/\r\n/g, '\n')
-      if (onDisk !== committed) return 'changed'
+      if (onDisk !== committed.replace(/\r\n/g, '\n')) return 'changed'
+    } catch {
+      return 'error'
     }
-    return 'unchanged'
-  } catch {
-    return 'error'
   }
+  return 'unchanged'
 }
 
 function tryGitFetch(cwd: string, remote: string, branch: string): boolean {
-  try {
-    execFileSync('git', ['fetch', '--quiet', '--no-tags', remote, `refs/heads/${branch}`], {
-      cwd,
-      stdio: ['ignore', 'ignore', 'ignore'],
-      timeout: 15_000,
-    })
-    return true
-  } catch {
-    return false
-  }
+  return tryGit(cwd, ['fetch', '--quiet', '--no-tags', remote, `refs/heads/${branch}`], { timeout: 15_000 }) !== null
 }
 
 function areRemoteChangelogsUnchanged(cwd: string, changelogPaths: string[]): 'unchanged' | 'changed' | 'error' {
-  try {
-    const diff = execFileSync('git', ['diff', '--name-only', 'HEAD', 'FETCH_HEAD', '--', ...changelogPaths], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-    return diff === '' ? 'unchanged' : 'changed'
-  } catch {
-    return 'error'
-  }
+  const diff = tryGit(cwd, ['diff', '--name-only', 'HEAD', 'FETCH_HEAD', '--', ...changelogPaths])
+  return diff === null ? 'error' : diff.trim() === '' ? 'unchanged' : 'changed'
 }
 
 function tryGitLsRemoteHead(cwd: string, remote: string, branch: string): string | null {
-  try {
-    const stdout = execFileSync('git', ['ls-remote', '--heads', remote, `refs/heads/${branch}`], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 10_000,
-    }).trim()
-    const match = /^([0-9a-f]{40,64})\s+/i.exec(stdout)
-    return match ? match[1]! : null
-  } catch {
-    return null
-  }
+  const stdout = tryGit(cwd, ['ls-remote', '--heads', remote, `refs/heads/${branch}`], { timeout: 10_000 })
+  return stdout === null ? null : /^([0-9a-f]{40,64})\s+/i.exec(stdout.trim())?.[1] ?? null
 }
 
 function tryGitRevParse(cwd: string, ref: string): string | null {
-  try {
-    return execFileSync('git', ['rev-parse', '--verify', '--quiet', ref], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-  } catch {
-    return null
-  }
+  return tryGit(cwd, ['rev-parse', '--verify', '--quiet', ref])?.trim() ?? null
 }
 
 // After all other releases are synced: the releases whose missing git tag the token isn't allowed to create (see

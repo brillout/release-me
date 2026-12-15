@@ -88,6 +88,17 @@ type WorkflowFileRef = Pick<WorkflowFile, 'fileName' | 'filePath'> & {
 }
 type ResolvedWorkflow = WorkflowFileRef & { isManaged: boolean }
 
+function listWorkflowFileNames(monorepoRootDir: string): string[] {
+  try {
+    return fs
+      .readdirSync(path.join(monorepoRootDir, '.github/workflows'))
+      .filter((fileName) => fileName.endsWith('.yml') || fileName.endsWith('.yaml'))
+      .sort()
+  } catch {
+    return []
+  }
+}
+
 // Managed default takes precedence over a single custom `.github/workflows/*.{yml,yaml}` running `workflowFile.command`.
 function getResolvedWorkflow(monorepoRootDir: string, workflowFile: WorkflowFile): ResolvedWorkflow | null {
   if (isReleaseMeWorkflowFile(readWorkflowFile(monorepoRootDir, workflowFile), workflowFile)) {
@@ -97,19 +108,10 @@ function getResolvedWorkflow(monorepoRootDir: string, workflowFile: WorkflowFile
       isManaged: true,
     }
   }
-  const workflowsDir = path.join(monorepoRootDir, '.github/workflows')
-  let fileNames: string[]
-  try {
-    fileNames = fs.readdirSync(workflowsDir)
-  } catch {
-    return null
-  }
-  const matches = fileNames
-    .filter((fileName) => fileName.endsWith('.yml') || fileName.endsWith('.yaml'))
-    .sort()
+  const matches = listWorkflowFileNames(monorepoRootDir)
     .map((fileName) => ({
       fileName,
-      matchingJobs: findMatchingJobs(readFile(path.join(workflowsDir, fileName)), workflowFile),
+      matchingJobs: findMatchingJobs(readFile(path.join(monorepoRootDir, getWorkflowFilePath(fileName))), workflowFile),
     }))
     .filter(({ matchingJobs }) => matchingJobs.length > 0)
   if (matches.length > 1) {
@@ -177,20 +179,10 @@ function getGitHubReleaseWorkflow(monorepoRootDir: string): ResolvedWorkflow | n
 
 /** Whether a custom workflow runs `pnpm exec release-me generate-github-releases --dry-run` */
 function hasDryRunGitHubReleaseWorkflow(monorepoRootDir: string): boolean {
-  const workflowsDir = path.join(monorepoRootDir, '.github/workflows')
-  let fileNames: string[]
-  try {
-    fileNames = fs.readdirSync(workflowsDir)
-  } catch {
-    return false
-  }
-  return fileNames
-    .filter(
-      (fileName) =>
-        (fileName.endsWith('.yml') || fileName.endsWith('.yaml')) && fileName !== releaseGitHubWorkflowFile.fileName,
-    )
+  return listWorkflowFileNames(monorepoRootDir)
+    .filter((fileName) => fileName !== releaseGitHubWorkflowFile.fileName)
     .some((fileName) =>
-      findMatchingJobs(readFile(path.join(workflowsDir, fileName)), releaseGitHubWorkflowFile, {
+      findMatchingJobs(readFile(path.join(monorepoRootDir, getWorkflowFilePath(fileName))), releaseGitHubWorkflowFile, {
         includeDryRun: true,
       }).some((job) => job.commands.some((tokens) => tokens.includes('--dry-run'))),
     )
@@ -517,59 +509,39 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
         i++
         continue
       }
-      const envRest = stripLeadingYamlAnchor(trimmed)
-      if (environmentMapIndent === null && envRest.startsWith('{')) {
-        const { value, nextIndex } = readFlowCollection(lines, i, envRest, '}')
-        currentJob.environment = parseEnvironmentFlowMapping(value)
-        inEnvironmentMappingIndent = null
-        environmentMapIndent = null
-        i = nextIndex
-        continue
-      }
       const envKeyMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(?:\s+(.*))?$/.exec(trimmed)
       if (envKeyMatch) {
         environmentMapIndent = indent
         const envKey = unquoteYamlScalar(envKeyMatch[1]!)
-        const rest = (envKeyMatch[2] ?? '').trim()
-        const restWithoutAnchor = stripLeadingYamlAnchor(rest)
-        const block = readBlockScalar(lines, i, indent, restWithoutAnchor)
+        const rest = stripLeadingYamlAnchor(envKeyMatch[2] ?? '')
+        const block = readBlockScalar(lines, i, indent, rest)
         if (envKey === 'name') {
           if (block) {
             currentJob.environment = parseEnvironmentValue(block.value)
             i = block.nextIndex
-            continue
-          }
-          if (!restWithoutAnchor) {
+          } else if (!rest) {
             const nextScalar = readNextIndentedScalar(lines, i, indent)
-            if (nextScalar) {
-              currentJob.environment = parseEnvironmentValue(nextScalar.value)
-              i = nextScalar.nextIndex
-              continue
-            }
+            if (nextScalar) currentJob.environment = parseEnvironmentValue(nextScalar.value)
+            i = nextScalar ? nextScalar.nextIndex : i + 1
+          } else {
+            currentJob.environment = parseEnvironmentValue(rest)
             i++
-            continue
           }
-          currentJob.environment = parseEnvironmentValue(rest)
-          i++
           continue
         }
         i = block ? block.nextIndex : i + 1
         continue
       }
       if (environmentMapIndent === null) {
-        if (trimmed.startsWith('&') && !envRest) {
+        if (trimmed.startsWith('&') && !stripLeadingYamlAnchor(trimmed)) {
           i++
           continue
         }
-        const block = readBlockScalar(lines, i, indent, envRest)
-        if (block) {
-          currentJob.environment = parseEnvironmentValue(block.value)
-          inEnvironmentMappingIndent = null
-          i = block.nextIndex
-          continue
-        }
-        currentJob.environment = parseEnvironmentValue(trimmed)
+        const env = readEnvironmentValue(lines, i, indent, trimmed)
+        currentJob.environment = env.environment
         inEnvironmentMappingIndent = null
+        i = env.nextIndex
+        continue
       }
       i++
       continue
@@ -578,9 +550,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     if (inStepsIndent === null) {
       if (jobPropIndent === null) jobPropIndent = indent
       if (indent !== jobPropIndent) {
-        const nestedMatch = /^(?:-\s+)?(?:[A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
-        const block = nestedMatch ? readBlockScalar(lines, i, indent, nestedMatch[1]!.trim()) : null
-        i = block ? block.nextIndex : i + 1
+        i = skipNestedBlock(lines, i, indent, trimmed)
         continue
       }
       const jobPropMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
@@ -600,27 +570,15 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
           continue
         }
         if (prop === 'environment') {
-          const envRest = stripLeadingYamlAnchor(rest)
-          if (!envRest) {
+          if (!stripLeadingYamlAnchor(rest)) {
             inEnvironmentMappingIndent = indent
             environmentMapIndent = null
             i++
             continue
           }
-          if (envRest.startsWith('{')) {
-            const { value, nextIndex } = readFlowCollection(lines, i, envRest, '}')
-            currentJob.environment = parseEnvironmentFlowMapping(value)
-            i = nextIndex
-            continue
-          }
-          const block = readBlockScalar(lines, i, indent, envRest)
-          if (block) {
-            currentJob.environment = parseEnvironmentValue(block.value)
-            i = block.nextIndex
-            continue
-          }
-          currentJob.environment = parseEnvironmentValue(envRest)
-          i++
+          const env = readEnvironmentValue(lines, i, indent, rest)
+          currentJob.environment = env.environment
+          i = env.nextIndex
           continue
         }
         const block = readBlockScalar(lines, i, indent, rest)
@@ -632,9 +590,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     }
 
     if (skipNestedIndent !== null && indent > skipNestedIndent) {
-      const nestedMatch = /^(?:-\s+)?(?:[A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
-      const block = nestedMatch ? readBlockScalar(lines, i, indent, nestedMatch[1]!.trim()) : null
-      i = block ? block.nextIndex : i + 1
+      i = skipNestedBlock(lines, i, indent, trimmed)
       continue
     }
 
@@ -701,6 +657,28 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
 
   if (!sawJobsSection && topLevelJob.runCommands.length > 0) jobs.push(topLevelJob)
   return jobs
+}
+
+function skipNestedBlock(lines: string[], i: number, indent: number, trimmed: string): number {
+  const nestedMatch = /^(?:-\s+)?(?:[A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(.*)$/.exec(trimmed)
+  const block = nestedMatch ? readBlockScalar(lines, i, indent, nestedMatch[1]!.trim()) : null
+  return block ? block.nextIndex : i + 1
+}
+
+function readEnvironmentValue(
+  lines: string[],
+  i: number,
+  indent: number,
+  raw: string,
+): { environment: string | 'dynamic' | undefined; nextIndex: number } {
+  const envRest = stripLeadingYamlAnchor(raw)
+  if (envRest.startsWith('{')) {
+    const { value, nextIndex } = readFlowCollection(lines, i, envRest, '}')
+    return { environment: parseEnvironmentFlowMapping(value), nextIndex }
+  }
+  const block = readBlockScalar(lines, i, indent, envRest)
+  if (block) return { environment: parseEnvironmentValue(block.value), nextIndex: block.nextIndex }
+  return { environment: parseEnvironmentValue(envRest), nextIndex: i + 1 }
 }
 
 function scanYamlFlow(
@@ -976,6 +954,11 @@ function getMatchingCommandTokens(script: string, command: string): string[][] {
 }
 
 function stripLeadingShellPrefixes(tokens: string[], shellPrefixes: Set<string>): string[] {
+  const wrapperValueOptions = new Map<string, string[]>([
+    ['timeout', ['-k', '--kill-after', '-s', '--signal']],
+    ['nice', ['-n', '--adjustment']],
+    ['env', ['-u', '--unset', '-C', '--chdir']],
+  ])
   let start = 0
   while (start < tokens.length) {
     const tok = tokens[start]!
@@ -986,12 +969,12 @@ function stripLeadingShellPrefixes(tokens: string[], shellPrefixes: Set<string>)
     if (tok === 'time') {
       start++
       while (start < tokens.length && (tokens[start] === '-p' || tokens[start] === '--')) {
-        const opt = tokens[start++]!
-        if (opt === '--') break
+        if (tokens[start++] === '--') break
       }
       continue
     }
-    if (tok === 'timeout') {
+    const valueOpts = wrapperValueOptions.get(tok)
+    if (valueOpts) {
       start++
       while (start < tokens.length) {
         const opt = tokens[start]!
@@ -999,7 +982,7 @@ function stripLeadingShellPrefixes(tokens: string[], shellPrefixes: Set<string>)
           start++
           break
         }
-        if (opt === '-k' || opt === '--kill-after' || opt === '-s' || opt === '--signal') {
+        if (valueOpts.includes(opt)) {
           start += 2
           continue
         }
@@ -1009,47 +992,7 @@ function stripLeadingShellPrefixes(tokens: string[], shellPrefixes: Set<string>)
         }
         break
       }
-      if (start < tokens.length) start++
-      continue
-    }
-    if (tok === 'nice') {
-      start++
-      while (start < tokens.length) {
-        const opt = tokens[start]!
-        if (opt === '--') {
-          start++
-          break
-        }
-        if (opt === '-n' || opt === '--adjustment') {
-          start += 2
-          continue
-        }
-        if (opt.startsWith('-')) {
-          start++
-          continue
-        }
-        break
-      }
-      continue
-    }
-    if (tok === 'env') {
-      start++
-      while (start < tokens.length) {
-        const opt = tokens[start]!
-        if (opt === '--') {
-          start++
-          break
-        }
-        if (opt === '-u' || opt === '--unset' || opt === '-C' || opt === '--chdir') {
-          start += 2
-          continue
-        }
-        if (opt.startsWith('-')) {
-          start++
-          continue
-        }
-        break
-      }
+      if (tok === 'timeout' && start < tokens.length) start++
       continue
     }
     break
@@ -1059,98 +1002,60 @@ function stripLeadingShellPrefixes(tokens: string[], shellPrefixes: Set<string>)
 
 function preprocessShellScript(script: string): string {
   let out = ''
-  let inSingle = false
   let inDouble = false
   const pendingHeredocs: { delimiter: string; stripTabs: boolean }[] = []
 
   for (let i = 0; i < script.length; i++) {
     const ch = script[i]!
-    if (inSingle) {
-      if (ch === "'") inSingle = false
-      out += ch
-      continue
-    }
-    if (inDouble) {
-      if (ch === '\\' && i + 1 < script.length) {
-        if (script[i + 1] === '\n') {
-          i++
-          continue
-        }
-        out += ch + script[i + 1]!
-        i++
-        continue
-      }
-      if (ch === '"') {
-        inDouble = false
-        out += ch
-        continue
-      }
-      const sub = matchCommandSubSpan(script, i)
-      if (sub) {
-        const end = sub.end === -1 ? script.length - 1 : sub.end
-        out += script.slice(i, end + 1)
-        i = end
-        continue
-      }
-      out += ch
-      continue
-    }
-    if (ch === '$' && script[i + 1] === "'") {
-      const end = findShellQuoteEnd(script, i + 1)
-      const close = end === -1 ? script.length - 1 : end
-      out += script.slice(i, close + 1)
-      i = close
-      continue
-    }
-    if (ch === "'") {
-      inSingle = true
-      out += ch
-      continue
-    }
-    if (ch === '"') {
-      inDouble = true
-      out += ch
-      continue
-    }
     if (ch === '\\' && i + 1 < script.length) {
-      if (script[i + 1] === '\n') {
-        i++
-        continue
-      }
-      out += ch + script[i + 1]!
+      if (script[i + 1] !== '\n') out += ch + script[i + 1]!
       i++
       continue
     }
-    if (ch === '#' && (out.length === 0 || /[\s;|&()<>]/.test(out[out.length - 1]!))) {
-      while (i < script.length && script[i] !== '\n') i++
-      i--
+    if (ch === '"') {
+      inDouble = !inDouble
+      out += ch
       continue
     }
     const sub = matchCommandSubSpan(script, i)
     if (sub) {
-      const end = sub.end === -1 ? script.length - 1 : sub.end
-      out += script.slice(i, end + 1)
-      i = end
+      const close = sub.end === -1 ? script.length - 1 : sub.end
+      out += script.slice(i, close + 1)
+      i = close
       continue
     }
-    if (ch === '<' && script[i + 1] === '<') {
-      if (script[i + 2] === '<') {
-        out += '<<<'
-        i += 2
+    if (!inDouble) {
+      if (ch === "'" || (ch === '$' && script[i + 1] === "'")) {
+        const end = ch === "'" ? script.indexOf("'", i + 1) : findShellQuoteEnd(script, i + 1)
+        const close = end === -1 ? script.length - 1 : end
+        out += script.slice(i, close + 1)
+        i = close
         continue
       }
-      const hd = readHeredocDelimiter(script, i + 2)
-      if (hd) {
-        pendingHeredocs.push(hd.heredoc)
-        out += script.slice(i, hd.endIndex)
-        i = hd.endIndex - 1
+      if (ch === '#' && (out.length === 0 || /[\s;|&()<>]/.test(out[out.length - 1]!))) {
+        while (i < script.length && script[i] !== '\n') i++
+        i--
         continue
       }
-    }
-    if (ch === '\n') {
-      out += '\n'
-      if (pendingHeredocs.length > 0) i = skipHeredocBodies(script, i + 1, pendingHeredocs) - 1
-      continue
+      if (ch === '<' && script[i + 1] === '<') {
+        if (script[i + 2] === '<') {
+          out += '<<<'
+          i += 2
+          continue
+        }
+        const hd = readHeredocDelimiter(script, i + 2)
+        if (hd) {
+          pendingHeredocs.push(hd.heredoc)
+          out += script.slice(i, hd.endIndex)
+          i = hd.endIndex - 1
+          continue
+        }
+      }
+      if (ch === '\n') {
+        out += '\n'
+        if (pendingHeredocs.length > 0) i = skipHeredocBodies(script, i + 1, pendingHeredocs) - 1
+        continue
+      }
     }
     out += ch
   }
@@ -1220,50 +1125,52 @@ function findShellQuoteEnd(text: string, start: number): number {
   return -1
 }
 
-function findBalancedParenEnd(text: string, openParenIndex: number): number {
-  let depth = 1
-  let inSingle = false
-  let inDouble = false
-  for (let i = openParenIndex + 1; i < text.length; i++) {
+function findShellDoubleQuoteEnd(text: string, openQuoteIndex: number): number {
+  for (let i = openQuoteIndex + 1; i < text.length; i++) {
     const ch = text[i]!
-    if (inSingle) {
-      if (ch === "'") inSingle = false
-      continue
-    }
     if (ch === '\\') {
       i++
+    } else if (ch === '"') {
+      return i
+    } else {
+      const sub = matchCommandSubSpan(text, i)
+      if (sub) {
+        if (sub.end === -1) return -1
+        i = sub.end
+      }
+    }
+  }
+  return -1
+}
+
+function findShellSpanEnd(text: string, i: number): number | null {
+  const ch = text[i]!
+  if (ch === '\\') return i + 1 < text.length ? i + 1 : i
+  if (ch === "'") return text.indexOf("'", i + 1)
+  if (ch === '$' && text[i + 1] === "'") return findShellQuoteEnd(text, i + 1)
+  if (ch === '"') return findShellDoubleQuoteEnd(text, i)
+  const sub = matchCommandSubSpan(text, i)
+  return sub ? sub.end : null
+}
+
+function findBalancedParenEnd(text: string, openParenIndex: number): number {
+  let depth = 1
+  for (let i = openParenIndex + 1; i < text.length; i++) {
+    const ch = text[i]!
+    const spanEnd = findShellSpanEnd(text, i)
+    if (spanEnd !== null) {
+      if (spanEnd === -1) return -1
+      i = spanEnd
       continue
     }
-    if (ch === '"') {
-      inDouble = !inDouble
-      continue
-    }
-    if (!inDouble && ch === '$' && text[i + 1] === "'") {
-      const end = findShellQuoteEnd(text, i + 1)
-      if (end === -1) return -1
-      i = end
-      continue
-    }
-    if (!inDouble && ch === "'") {
-      inSingle = true
-      continue
-    }
-    if (!inDouble && ch === '#' && (i === openParenIndex + 1 || /[\s;|&()<>]/.test(text[i - 1]!))) {
+    if (ch === '#' && (i === openParenIndex + 1 || /[\s;|&()<>]/.test(text[i - 1]!))) {
       while (i < text.length && text[i] !== '\n') i++
       continue
     }
-    const sub = matchCommandSubSpan(text, i)
-    if (sub) {
-      if (sub.end === -1) return -1
-      i = sub.end
-      continue
-    }
-    if (!inDouble) {
-      if (ch === '(') depth++
-      else if (ch === ')') {
-        depth--
-        if (depth === 0) return i
-      }
+    if (ch === '(') depth++
+    else if (ch === ')') {
+      depth--
+      if (depth === 0) return i
     }
   }
   return -1
@@ -1271,39 +1178,22 @@ function findBalancedParenEnd(text: string, openParenIndex: number): number {
 
 function extractCommandSubstitutions(script: string): string[] {
   const subs: string[] = []
-  let inSingle = false
   let inDouble = false
   for (let i = 0; i < script.length; i++) {
     const ch = script[i]!
-    if (inSingle) {
-      if (ch === "'") inSingle = false
-      continue
-    }
     if (ch === '\\') {
       i++
-      continue
-    }
-    if (ch === '"') {
+    } else if (ch === '"') {
       inDouble = !inDouble
-      continue
-    }
-    if (!inDouble && ch === '$' && script[i + 1] === "'") {
-      const end = findShellQuoteEnd(script, i + 1)
+    } else if (!inDouble && (ch === "'" || (ch === '$' && script[i + 1] === "'"))) {
+      const end = ch === "'" ? script.indexOf("'", i + 1) : findShellQuoteEnd(script, i + 1)
       i = end === -1 ? script.length - 1 : end
-      continue
-    }
-    if (!inDouble && ch === "'") {
-      inSingle = true
-      continue
-    }
-    const sub = matchCommandSubSpan(script, i)
-    if (sub) {
-      if (sub.end !== -1) {
-        subs.push(script.slice(sub.contentStart, sub.end))
+    } else {
+      const sub = matchCommandSubSpan(script, i)
+      if (sub) {
+        subs.push(sub.end === -1 ? script.slice(sub.contentStart) : script.slice(sub.contentStart, sub.end))
+        if (sub.end === -1) break
         i = sub.end
-      } else {
-        subs.push(script.slice(sub.contentStart))
-        break
       }
     }
   }
@@ -1313,79 +1203,38 @@ function extractCommandSubstitutions(script: string): string[] {
 function splitShellCommands(script: string): string[] {
   const segments: string[] = []
   let current = ''
-  let inSingle = false
-  let inDouble = false
   for (let i = 0; i < script.length; i++) {
     const ch = script[i]!
-    if (inSingle) {
-      if (ch === "'") inSingle = false
-      current += ch
-    } else if (inDouble) {
-      if (ch === '\\' && i + 1 < script.length) {
-        current += ch + script[i + 1]!
-        i++
-      } else if (ch === '"') {
-        inDouble = false
-        current += ch
-      } else {
-        const sub = matchCommandSubSpan(script, i)
-        if (sub) {
-          const end = sub.end === -1 ? script.length - 1 : sub.end
-          current += script.slice(i, end + 1)
-          i = end
-        } else {
-          current += ch
-        }
-      }
-    } else if (ch === '$' && script[i + 1] === "'") {
-      const end = findShellQuoteEnd(script, i + 1)
+    const spanEnd = findShellSpanEnd(script, i)
+    if (spanEnd !== null) {
+      const close = spanEnd === -1 ? script.length - 1 : spanEnd
+      current += script.slice(i, close + 1)
+      i = close
+    } else if (ch === '$' && script[i + 1] === '(' && script[i + 2] === '(') {
+      const end = findBalancedParenEnd(script, i + 1)
       const close = end === -1 ? script.length - 1 : end
       current += script.slice(i, close + 1)
       i = close
-    } else if (ch === "'") {
-      inSingle = true
-      current += ch
-    } else if (ch === '"') {
-      inDouble = true
-      current += ch
-    } else if (ch === '\\' && i + 1 < script.length) {
-      current += ch + script[i + 1]!
-      i++
-    } else {
-      const sub = matchCommandSubSpan(script, i)
-      if (sub) {
-        const end = sub.end === -1 ? script.length - 1 : sub.end
-        current += script.slice(i, end + 1)
-        i = end
-      } else if (ch === '$' && script[i + 1] === '(' && script[i + 2] === '(') {
-        const end = findBalancedParenEnd(script, i + 1)
-        const close = end === -1 ? script.length - 1 : end
-        current += script.slice(i, close + 1)
-        i = close
-      } else if (
-        ch === '(' &&
-        (script[i + 1] === '(' || /(?:^|[\s;|&()<>])[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(current))
-      ) {
-        const end = findBalancedParenEnd(script, i)
-        const close = end === -1 ? script.length - 1 : end
-        current += script.slice(i, close + 1)
-        i = close
-      } else if (
-        ch === '\n' ||
-        ch === ';' ||
-        ch === '|' ||
-        ch === '(' ||
-        ch === ')' ||
-        (ch === '&' && script[i + 1] === '&')
-      ) {
-        if (current.trim()) segments.push(current)
-        current = ''
-        if ((ch === '&' && script[i + 1] === '&') || (ch === '|' && (script[i + 1] === '|' || script[i + 1] === '&'))) {
-          i++
-        }
-      } else {
-        current += ch
+    } else if (ch === '(' && (script[i + 1] === '(' || /(?:^|[\s;|&()<>])[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(current))) {
+      const end = findBalancedParenEnd(script, i)
+      const close = end === -1 ? script.length - 1 : end
+      current += script.slice(i, close + 1)
+      i = close
+    } else if (
+      ch === '\n' ||
+      ch === ';' ||
+      ch === '|' ||
+      ch === '(' ||
+      ch === ')' ||
+      (ch === '&' && script[i + 1] === '&')
+    ) {
+      if (current.trim()) segments.push(current)
+      current = ''
+      if ((ch === '&' && script[i + 1] === '&') || (ch === '|' && (script[i + 1] === '|' || script[i + 1] === '&'))) {
+        i++
       }
+    } else {
+      current += ch
     }
   }
   if (current.trim()) segments.push(current)
@@ -1396,80 +1245,72 @@ function tokenizeShellSegment(segment: string): string[] {
   const tokens: string[] = []
   let current = ''
   let hasToken = false
-  let inSingle = false
   let inDouble = false
+  const flush = (keepDigits = true) => {
+    if (hasToken && (keepDigits || !/^\d+$/.test(current))) tokens.push(current)
+    current = ''
+    hasToken = false
+  }
   for (let i = 0; i < segment.length; i++) {
     const ch = segment[i]!
-    if (inSingle) {
-      if (ch === "'") inSingle = false
-      else current += ch
-    } else if (inDouble) {
-      if (ch === '\\' && i + 1 < segment.length) {
-        current += segment[++i]!
-      } else if (ch === '"') {
-        inDouble = false
-      } else {
-        const sub = matchCommandSubSpan(segment, i)
-        if (sub) {
-          const end = sub.end === -1 ? segment.length - 1 : sub.end
-          current += segment.slice(i, end + 1)
-          i = end
-        } else {
-          current += ch
-        }
-      }
-    } else if (ch === '$' && segment[i + 1] === "'") {
-      const end = findShellQuoteEnd(segment, i + 1)
-      const close = end === -1 ? segment.length : end
-      for (let j = i + 2; j < close; j++) {
-        if (segment[j] === '\\' && j + 1 < close) current += segment[++j]!
-        else current += segment[j]!
-      }
-      hasToken = true
-      i = end === -1 ? segment.length - 1 : end
-    } else if (ch === "'") {
-      inSingle = true
-      hasToken = true
-    } else if (ch === '"') {
-      inDouble = true
-      hasToken = true
-    } else if (ch === '\\' && i + 1 < segment.length) {
+    if (ch === '\\' && i + 1 < segment.length) {
       current += segment[++i]!
       hasToken = true
-    } else if (/\s/.test(ch)) {
-      if (hasToken) {
-        tokens.push(current)
-        current = ''
-        hasToken = false
+      continue
+    }
+    if (ch === '"') {
+      inDouble = !inDouble
+      hasToken = true
+      continue
+    }
+    const sub = matchCommandSubSpan(segment, i)
+    if (sub) {
+      const close = sub.end === -1 ? segment.length - 1 : sub.end
+      current += segment.slice(i, close + 1)
+      hasToken = true
+      i = close
+      continue
+    }
+    if (!inDouble) {
+      if (ch === "'") {
+        const end = segment.indexOf("'", i + 1)
+        current += segment.slice(i + 1, end === -1 ? segment.length : end)
+        hasToken = true
+        i = end === -1 ? segment.length - 1 : end
+        continue
       }
-    } else if (ch === '&' && segment[i + 1] === '>') {
-      if (hasToken) tokens.push(current)
-      current = ''
-      hasToken = false
-      i = skipShellRedirection(segment, i + 1)
-    } else if (ch === '>' || ch === '<') {
-      if (hasToken && !/^\d+$/.test(current)) tokens.push(current)
-      current = ''
-      hasToken = false
-      i = skipShellRedirection(segment, i)
-    } else {
-      const sub = matchCommandSubSpan(segment, i)
-      if (sub) {
-        const end = sub.end === -1 ? segment.length - 1 : sub.end
-        current += segment.slice(i, end + 1)
-        i = end
-      } else if (ch === '(' && /^[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(current)) {
+      if (ch === '$' && segment[i + 1] === "'") {
+        const end = findShellQuoteEnd(segment, i + 1)
+        const close = end === -1 ? segment.length : end
+        for (let j = i + 2; j < close; j++) {
+          current += segment[j] === '\\' && j + 1 < close ? segment[++j]! : segment[j]!
+        }
+        hasToken = true
+        i = end === -1 ? segment.length - 1 : end
+        continue
+      }
+      if (/\s/.test(ch)) {
+        flush()
+        continue
+      }
+      if ((ch === '&' && segment[i + 1] === '>') || ch === '>' || ch === '<') {
+        flush(ch === '&')
+        i = skipShellRedirection(segment, ch === '&' ? i + 1 : i)
+        continue
+      }
+      if (ch === '(' && /^[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(current)) {
         const end = findBalancedParenEnd(segment, i)
         const close = end === -1 ? segment.length - 1 : end
         current += segment.slice(i, close + 1)
+        hasToken = true
         i = close
-      } else {
-        current += ch
+        continue
       }
-      hasToken = true
     }
+    current += ch
+    hasToken = true
   }
-  if (hasToken) tokens.push(current)
+  flush()
   return tokens
 }
 
@@ -1486,24 +1327,11 @@ function skipShellRedirection(segment: string, start: number): number {
     i += 1
   }
   while (i < segment.length && (segment[i] === ' ' || segment[i] === '\t')) i++
-  let inSingle = false
-  let inDouble = false
   for (; i < segment.length; i++) {
     const ch = segment[i]!
-    if (inSingle) {
-      if (ch === "'") inSingle = false
-    } else if (inDouble) {
-      if (ch === '\\' && i + 1 < segment.length) i++
-      else if (ch === '"') inDouble = false
-    } else if (ch === '$' && segment[i + 1] === "'") {
-      const end = findShellQuoteEnd(segment, i + 1)
-      i = end === -1 ? segment.length - 1 : end
-    } else if (ch === "'") {
-      inSingle = true
-    } else if (ch === '"') {
-      inDouble = true
-    } else if (ch === '\\' && i + 1 < segment.length) {
-      i++
+    const spanEnd = findShellSpanEnd(segment, i)
+    if (spanEnd !== null) {
+      i = spanEnd === -1 ? segment.length - 1 : spanEnd
     } else if (/[\s<>]/.test(ch) || (ch === '&' && segment[i + 1] === '>')) {
       return i - 1
     }
@@ -1521,14 +1349,8 @@ function workflowHasDispatch(content: string): boolean {
     const inline = match[1]!.trim()
     if (inline) {
       if (inline.startsWith('[')) {
-        let collected = inline
-        let j = i
-        while (!collected.includes(']') && j + 1 < lines.length) {
-          j++
-          collected += ' ' + stripYamlComment(lines[j]!).trim()
-        }
-        const closeIdx = collected.indexOf(']')
-        const inside = closeIdx >= 0 ? collected.slice(1, closeIdx) : collected.slice(1)
+        const { value } = readFlowCollection(lines, i, inline, ']')
+        const inside = value.endsWith(']') ? value.slice(1, -1) : value.slice(1)
         return inside.split(',').some((item) => unquoteYamlScalar(item) === 'workflow_dispatch')
       }
       return unquoteYamlScalar(inline) === 'workflow_dispatch'
