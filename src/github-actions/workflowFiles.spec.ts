@@ -851,6 +851,18 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
         '- run: pnpm exec release-me generate-github-releases',
       ]),
       publishJob([
+        '- run:',
+        '    &publish pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+        '- run: pnpm exec release-me generate-github-releases',
+      ]),
+      publishJob([
+        '- run: &publish',
+        '    >-',
+        '      pnpm exec release-me',
+        '      workflow-release-npm --extra-packages npm-dist/cli-*',
+        '- run: pnpm exec release-me generate-github-releases',
+      ]),
+      publishJob([
         '- run: &publish >-',
         '    pnpm exec release-me',
         '    workflow-release-npm --extra-packages npm-dist/cli-*',

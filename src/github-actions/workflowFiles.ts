@@ -637,8 +637,24 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
       continue
     }
 
-    const restValue = key === 'run' ? stripLeadingYamlAnchor(rest) : rest
-    const block = readBlockScalar(lines, i, keyIndent, restValue)
+    let valLine = i
+    let restValue = key === 'run' ? stripLeadingYamlAnchor(rest) : rest
+    if (key === 'run' && !restValue) {
+      let j = i + 1
+      while (j < lines.length) {
+        const nextTrimmed = stripYamlComment(lines[j]!).trim()
+        if (!nextTrimmed) {
+          j++
+          continue
+        }
+        if (getIndent(lines[j]!) > keyIndent) {
+          valLine = j
+          restValue = stripLeadingYamlAnchor(nextTrimmed)
+        }
+        break
+      }
+    }
+    const block = readBlockScalar(lines, valLine, keyIndent, restValue)
     if (block) {
       if (key === 'run') currentJob.runCommands.push(block.value)
       i = block.nextIndex
@@ -646,7 +662,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     }
 
     if (key === 'run') {
-      const { value, nextIndex } = readSingleOrMultilineScalar(lines, i, keyIndent, restValue)
+      const { value, nextIndex } = readSingleOrMultilineScalar(lines, valLine, keyIndent, restValue)
       currentJob.runCommands.push(value)
       i = nextIndex
       continue
