@@ -1416,8 +1416,13 @@ function tokenizeShellSegment(segment: string): string[] {
         current = ''
         hasToken = false
       }
+    } else if (ch === '&' && segment[i + 1] === '>') {
+      if (hasToken) tokens.push(current)
+      current = ''
+      hasToken = false
+      i = skipShellRedirection(segment, i + 1)
     } else if (ch === '>' || ch === '<') {
-      if (hasToken && !/^(?:\d+|&)$/.test(current)) tokens.push(current)
+      if (hasToken && !/^\d+$/.test(current)) tokens.push(current)
       current = ''
       hasToken = false
       i = skipShellRedirection(segment, i)
@@ -1473,7 +1478,7 @@ function skipShellRedirection(segment: string, start: number): number {
       inDouble = true
     } else if (ch === '\\' && i + 1 < segment.length) {
       i++
-    } else if (/[\s<>]/.test(ch)) {
+    } else if (/[\s<>]/.test(ch) || (ch === '&' && segment[i + 1] === '>')) {
       return i - 1
     }
   }

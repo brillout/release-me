@@ -914,6 +914,9 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
       'timeout -k 30s --preserve-status 10m pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
       'nice -n 5 pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
       'pnpm exec release-me workflow-release-npm>publish.log --extra-packages npm-dist/cli-*',
+      'pnpm exec release-me workflow-release-npm&>publish.log --extra-packages npm-dist/cli-*',
+      'pnpm exec release-me workflow-release-npm&>>publish.log --extra-packages npm-dist/cli-*',
+      'pnpm exec release-me workflow-release-npm>out.log&>err.log --extra-packages npm-dist/cli-*',
       'pnpm exec release-me workflow-release-npm 2>&1 --extra-packages npm-dist/cli-*',
     ]
     for (const cmd of wrappedCases) {
@@ -928,6 +931,11 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
       expect(getFileNames(managedDir, {}, false)).toEqual({ toInit: ['release-npm.yml'], skipped: [] })
       expect(getNpmReleaseWorkflow(managedDir)?.isManaged).toBe(true)
     }
+
+    const quotedRedirectDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me "workflow-release-npm&>publish.log"'),
+    })
+    expect(getNpmReleaseWorkflow(quotedRedirectDir)).toBe(null)
 
     const dryRunOnlyDir = createRepo({
       'preview.yml': [
