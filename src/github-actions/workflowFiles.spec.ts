@@ -470,14 +470,64 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
     const excludedConditionDir = createRepo({
       'release.yml': publishJob([
         '- run: echo "if pnpm exec release-me workflow-release-npm; then ok; fi"',
+        '- run: echo "if env RELEASE_TAG=1 pnpm exec release-me workflow-release-npm; then ok; fi"',
+        "- run: echo '$(pnpm exec release-me workflow-release-npm)'",
+        '- run: echo "\\$(pnpm exec release-me workflow-release-npm)"',
+        '- run: output=$(echo pnpm exec release-me workflow-release-npm)',
         '- run: |',
         '    # if ! pnpm exec release-me workflow-release-npm; then exit 1; fi',
+        '    # output=$(pnpm exec release-me workflow-release-npm)',
         '    cat <<EOF',
         '    if pnpm exec release-me workflow-release-npm; then echo ok; fi',
+        '    output=$(pnpm exec release-me workflow-release-npm)',
         '    EOF',
       ]),
     })
     expect(getNpmReleaseWorkflow(excludedConditionDir)).toBe(null)
+  })
+  it('recognizes env wrappers and command substitutions in managed and custom combined workflows', () => {
+    const envCmd =
+      'if env RELEASE_TAG="$RELEASE_TAG" pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*; then echo done; else exit 1; fi'
+    const captureCmd =
+      'if output=$(pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-* 2>&1); then echo "$output"; else echo "$output"; exit 1; fi'
+
+    for (const cmd of [envCmd, captureCmd]) {
+      const managedDir = createRepo({
+        'release-npm.yml': publishJob(`- run: ${cmd.replace(' --extra-packages npm-dist/cli-*', '')}`),
+      })
+      expect(getFileNames(managedDir, {}, false)).toEqual({ toInit: ['release-npm.yml'], skipped: [] })
+      expect(getNpmReleaseWorkflow(managedDir)).toEqual({
+        fileName: 'release-npm.yml',
+        filePath: '.github/workflows/release-npm.yml',
+        isManaged: true,
+      })
+
+      const combinedDir = createRepo({
+        'release.yml': publishJob([`- run: ${cmd}`, '- run: pnpm exec release-me generate-github-releases']),
+      })
+      const wf = getNpmReleaseWorkflow(combinedDir)!
+      expect(wf).toEqual({
+        fileName: 'release.yml',
+        filePath: '.github/workflows/release.yml',
+        isManaged: false,
+      })
+      expect(publishesViaGitHubAction(combinedDir)).toBe(true)
+      expect(workflowFileRunsNpmRelease(combinedDir, wf)).toBe(true)
+      expect(workflowFileHasExtraPackages(combinedDir, wf)).toBe(true)
+      expect(workflowFileAlwaysUsesExtraPackages(combinedDir, wf)).toBe(true)
+      expect(getGitHubReleaseWorkflow(combinedDir)).toEqual(wf)
+      expect(getFileNames(combinedDir, {}, false)).toEqual({ toInit: [], skipped: [] })
+    }
+
+    const envFlagsDir = createRepo({
+      'release.yml': publishJob('- run: env -i -u FOO -- BAR=1 pnpm exec release-me workflow-release-npm'),
+    })
+    expect(getNpmReleaseWorkflow(envFlagsDir)?.fileName).toBe('release.yml')
+
+    const doubleQuotedSubDir = createRepo({
+      'release.yml': publishJob('- run: \'msg="$(pnpm exec release-me workflow-release-npm)"\''),
+    })
+    expect(getNpmReleaseWorkflow(doubleQuotedSubDir)?.fileName).toBe('release.yml')
   })
 })
 

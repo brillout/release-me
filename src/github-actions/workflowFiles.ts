@@ -844,7 +844,10 @@ function getMatchingCommandTokens(script: string, command: string): string[][] {
   if (current) logicalLines.push(current)
   const matches: string[][] = []
   const shellPrefixes = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', 'exec', 'command', '!'])
-  for (const line of logicalLines) {
+  const queue = [...logicalLines]
+  for (let q = 0; q < queue.length; q++) {
+    const line = queue[q]!
+    for (const sub of extractCommandSubstitutions(line)) queue.push(sub)
     for (const segment of splitShellCommands(line)) {
       const tokens = tokenizeShellSegment(segment)
       let start = 0
@@ -852,6 +855,26 @@ function getMatchingCommandTokens(script: string, command: string): string[][] {
         const tok = tokens[start]!
         if (shellPrefixes.has(tok) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
           start++
+          continue
+        }
+        if (tok === 'env') {
+          start++
+          while (start < tokens.length) {
+            const opt = tokens[start]!
+            if (opt === '--') {
+              start++
+              break
+            }
+            if (opt === '-u' || opt === '--unset' || opt === '-C' || opt === '--chdir') {
+              start += 2
+              continue
+            }
+            if (opt.startsWith('-')) {
+              start++
+              continue
+            }
+            break
+          }
           continue
         }
         break
@@ -863,6 +886,100 @@ function getMatchingCommandTokens(script: string, command: string): string[][] {
     }
   }
   return matches
+}
+
+function matchCommandSubSpan(text: string, start: number): { contentStart: number; end: number } | null {
+  if (text[start] === '$' && text[start + 1] === '(' && text[start + 2] !== '(') {
+    return { contentStart: start + 2, end: findCommandSubEnd(text, start) }
+  }
+  if (text[start] === '`') {
+    const end = findBacktickEnd(text, start)
+    if (end !== -1) return { contentStart: start + 1, end }
+  }
+  return null
+}
+
+function findBacktickEnd(text: string, start: number): number {
+  for (let i = start + 1; i < text.length; i++) {
+    if (text[i] === '\\') i++
+    else if (text[i] === '`') return i
+  }
+  return -1
+}
+
+function findCommandSubEnd(text: string, start: number): number {
+  let depth = 1
+  let inSingle = false
+  let inDouble = false
+  for (let i = start + 2; i < text.length; i++) {
+    const ch = text[i]!
+    if (inSingle) {
+      if (ch === "'") inSingle = false
+      continue
+    }
+    if (ch === '\\') {
+      i++
+      continue
+    }
+    if (ch === '"') {
+      inDouble = !inDouble
+      continue
+    }
+    if (!inDouble && ch === "'") {
+      inSingle = true
+      continue
+    }
+    const sub = matchCommandSubSpan(text, i)
+    if (sub) {
+      if (sub.end === -1) return -1
+      i = sub.end
+      continue
+    }
+    if (!inDouble) {
+      if (ch === '(') depth++
+      else if (ch === ')') {
+        depth--
+        if (depth === 0) return i
+      }
+    }
+  }
+  return -1
+}
+
+function extractCommandSubstitutions(line: string): string[] {
+  const subs: string[] = []
+  let inSingle = false
+  let inDouble = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!
+    if (inSingle) {
+      if (ch === "'") inSingle = false
+      continue
+    }
+    if (ch === '\\') {
+      i++
+      continue
+    }
+    if (ch === '"') {
+      inDouble = !inDouble
+      continue
+    }
+    if (!inDouble && ch === "'") {
+      inSingle = true
+      continue
+    }
+    const sub = matchCommandSubSpan(line, i)
+    if (sub) {
+      if (sub.end !== -1) {
+        subs.push(line.slice(sub.contentStart, sub.end))
+        i = sub.end
+      } else {
+        subs.push(line.slice(sub.contentStart))
+        break
+      }
+    }
+  }
+  return subs
 }
 
 function extractHeredocDelimiters(line: string): { delimiter: string; stripTabs: boolean }[] {
@@ -922,9 +1039,18 @@ function splitShellCommands(line: string): string[] {
       if (ch === '\\' && i + 1 < line.length) {
         current += ch + line[i + 1]!
         i++
-      } else {
-        if (ch === '"') inDouble = false
+      } else if (ch === '"') {
+        inDouble = false
         current += ch
+      } else {
+        const sub = matchCommandSubSpan(line, i)
+        if (sub) {
+          const end = sub.end === -1 ? line.length - 1 : sub.end
+          current += line.slice(i, end + 1)
+          i = end
+        } else {
+          current += ch
+        }
       }
     } else if (ch === "'") {
       inSingle = true
@@ -935,12 +1061,19 @@ function splitShellCommands(line: string): string[] {
     } else if (ch === '\\' && i + 1 < line.length) {
       current += ch + line[i + 1]!
       i++
-    } else if (ch === ';' || ch === '|' || (ch === '&' && line[i + 1] === '&')) {
-      if (current.trim()) segments.push(current)
-      current = ''
-      if ((ch === '&' && line[i + 1] === '&') || (ch === '|' && line[i + 1] === '|')) i++
     } else {
-      current += ch
+      const sub = matchCommandSubSpan(line, i)
+      if (sub) {
+        const end = sub.end === -1 ? line.length - 1 : sub.end
+        current += line.slice(i, end + 1)
+        i = end
+      } else if (ch === ';' || ch === '|' || (ch === '&' && line[i + 1] === '&')) {
+        if (current.trim()) segments.push(current)
+        current = ''
+        if ((ch === '&' && line[i + 1] === '&') || (ch === '|' && line[i + 1] === '|')) i++
+      } else {
+        current += ch
+      }
     }
   }
   if (current.trim()) segments.push(current)
@@ -964,7 +1097,14 @@ function tokenizeShellSegment(segment: string): string[] {
       } else if (ch === '"') {
         inDouble = false
       } else {
-        current += ch
+        const sub = matchCommandSubSpan(segment, i)
+        if (sub) {
+          const end = sub.end === -1 ? segment.length - 1 : sub.end
+          current += segment.slice(i, end + 1)
+          i = end
+        } else {
+          current += ch
+        }
       }
     } else if (ch === "'") {
       inSingle = true
@@ -982,7 +1122,14 @@ function tokenizeShellSegment(segment: string): string[] {
         hasToken = false
       }
     } else {
-      current += ch
+      const sub = matchCommandSubSpan(segment, i)
+      if (sub) {
+        const end = sub.end === -1 ? segment.length - 1 : sub.end
+        current += segment.slice(i, end + 1)
+        i = end
+      } else {
+        current += ch
+      }
       hasToken = true
     }
   }
