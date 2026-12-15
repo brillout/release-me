@@ -410,6 +410,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
   let currentJob: ParsedJob | null = null
   let inStepsIndent: number | null = null
   let inEnvironmentMappingIndent: number | null = null
+  let environmentMapIndent: number | null = null
   let skipNestedIndent: number | null = null
 
   let i = 0
@@ -423,7 +424,10 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     const trimmed = stripped.trim()
 
     if (skipNestedIndent !== null && indent <= skipNestedIndent) skipNestedIndent = null
-    if (inEnvironmentMappingIndent !== null && indent <= inEnvironmentMappingIndent) inEnvironmentMappingIndent = null
+    if (inEnvironmentMappingIndent !== null && indent <= inEnvironmentMappingIndent) {
+      inEnvironmentMappingIndent = null
+      environmentMapIndent = null
+    }
     if (inStepsIndent !== null && (indent < inStepsIndent || (indent === inStepsIndent && !/^-\s/.test(trimmed)))) {
       inStepsIndent = null
     }
@@ -469,6 +473,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
       jobPropIndent = null
       inStepsIndent = null
       inEnvironmentMappingIndent = null
+      environmentMapIndent = null
       skipNestedIndent = null
       i++
       continue
@@ -480,21 +485,63 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     }
 
     if (inEnvironmentMappingIndent !== null && indent > inEnvironmentMappingIndent) {
+      if (environmentMapIndent !== null && indent !== environmentMapIndent) {
+        i++
+        continue
+      }
       const envRest = stripLeadingYamlAnchor(trimmed)
-      if (envRest.startsWith('{')) {
+      if (environmentMapIndent === null && envRest.startsWith('{')) {
         const { value, nextIndex } = readFlowCollection(lines, i, envRest, '}')
         currentJob.environment = parseEnvironmentFlowMapping(value)
         inEnvironmentMappingIndent = null
+        environmentMapIndent = null
         i = nextIndex
         continue
       }
-      const nameMatch = /^(?:name|'name'|"name")\s*:(.*)$/.exec(trimmed)
-      if (nameMatch) {
-        const rest = nameMatch[1]!.trim()
-        const block = readBlockScalar(lines, i, indent, rest)
-        currentJob.environment = parseEnvironmentValue(block ? block.value : rest)
+      const envKeyMatch = /^([A-Za-z0-9_-]+|'[^']*'|"[^"]*")\s*:(?:\s+(.*))?$/.exec(trimmed)
+      if (envKeyMatch) {
+        environmentMapIndent = indent
+        const envKey = unquoteYamlScalar(envKeyMatch[1]!)
+        const rest = (envKeyMatch[2] ?? '').trim()
+        const restWithoutAnchor = stripLeadingYamlAnchor(rest)
+        const block = readBlockScalar(lines, i, indent, restWithoutAnchor)
+        if (envKey === 'name') {
+          if (block) {
+            currentJob.environment = parseEnvironmentValue(block.value)
+            i = block.nextIndex
+            continue
+          }
+          if (!restWithoutAnchor) {
+            const nextScalar = readNextIndentedScalar(lines, i, indent)
+            if (nextScalar) {
+              currentJob.environment = parseEnvironmentValue(nextScalar.value)
+              i = nextScalar.nextIndex
+              continue
+            }
+            i++
+            continue
+          }
+          currentJob.environment = parseEnvironmentValue(rest)
+          i++
+          continue
+        }
         i = block ? block.nextIndex : i + 1
         continue
+      }
+      if (environmentMapIndent === null) {
+        if (trimmed.startsWith('&') && !envRest) {
+          i++
+          continue
+        }
+        const block = readBlockScalar(lines, i, indent, envRest)
+        if (block) {
+          currentJob.environment = parseEnvironmentValue(block.value)
+          inEnvironmentMappingIndent = null
+          i = block.nextIndex
+          continue
+        }
+        currentJob.environment = parseEnvironmentValue(trimmed)
+        inEnvironmentMappingIndent = null
       }
       i++
       continue
@@ -528,6 +575,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
           const envRest = stripLeadingYamlAnchor(rest)
           if (!envRest) {
             inEnvironmentMappingIndent = indent
+            environmentMapIndent = null
             i++
             continue
           }
@@ -721,6 +769,24 @@ function extractRawFieldFromFlowMapping(mapping: string, targetKey: string): str
     const valEnd = commaIdx === -1 ? body.length : commaIdx
     if (key === targetKey) return body.slice(valStart, valEnd).trim()
     i = commaIdx === -1 ? body.length : commaIdx + 1
+  }
+  return null
+}
+
+function readNextIndentedScalar(
+  lines: string[],
+  keyLineIndex: number,
+  keyIndent: number,
+): { value: string; nextIndex: number } | null {
+  for (let j = keyLineIndex + 1; j < lines.length; j++) {
+    const stripped = stripYamlComment(lines[j]!)
+    if (stripped.trim() === '') continue
+    if (getIndent(stripped) <= keyIndent) return null
+    const trimmed = stripped.trim()
+    const withoutAnchor = stripLeadingYamlAnchor(trimmed)
+    const block = readBlockScalar(lines, j, getIndent(stripped), withoutAnchor)
+    if (block) return block
+    return { value: trimmed, nextIndex: j + 1 }
   }
   return null
 }

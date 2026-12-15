@@ -365,6 +365,53 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
       'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', ['environment: &deploy']),
     })
     expect(getNpmReleaseWorkflow(bareAnchorEnvDir)?.environment).toBeUndefined()
+
+    const nextLineScalarEnvDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', ['environment:', '  production']),
+    })
+    const nextLineScalarWf = getNpmReleaseWorkflow(nextLineScalarEnvDir)!
+    expect(nextLineScalarWf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+      environment: 'production',
+    })
+    expect(isExpectedTrustedPublisher(prodPublisher, 'brillout/release-me', nextLineScalarWf)).toBe(true)
+
+    const nextLineNameScalarEnvDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', [
+        'environment:',
+        '  url:',
+        '    https://example.com',
+        '  name:',
+        '    production',
+      ]),
+    })
+    const nextLineNameScalarWf = getNpmReleaseWorkflow(nextLineNameScalarEnvDir)!
+    expect(nextLineNameScalarWf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+      environment: 'production',
+    })
+    expect(isExpectedTrustedPublisher(prodPublisher, 'brillout/release-me', nextLineNameScalarWf)).toBe(true)
+
+    const nextLineDynamicEnvDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', [
+        'environment:',
+        '  ${{ inputs.env }}',
+      ]),
+    })
+    expect(getNpmReleaseWorkflow(nextLineDynamicEnvDir)?.environment).toBe('dynamic')
+
+    const nextLineDynamicNameEnvDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm', [
+        'environment:',
+        '  name:',
+        '    ${{ inputs.env }}',
+      ]),
+    })
+    expect(getNpmReleaseWorkflow(nextLineDynamicNameEnvDir)?.environment).toBe('dynamic')
   })
   it('handles flow mappings, quoted executables, and ignores echoed commands and job-level env.run', () => {
     const flowDir = createRepo({
