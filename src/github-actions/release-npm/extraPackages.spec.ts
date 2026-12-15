@@ -10,7 +10,7 @@ import {
   resolveExtraPackages,
   validateExtraPackageVersions,
 } from './extraPackages.ts'
-import { pack, packAndValidate } from './cli/workflow-release-npm.ts'
+import { pack } from './cli/workflow-release-npm.ts'
 
 const cliPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../cli.ts')
 
@@ -291,34 +291,15 @@ describe('pack()', () => {
     expect(fs.existsSync(tarballStandalone)).toBe(true)
   })
 
-  it('catches prepack manifest rewrites in packed tarballs before publishing any package', async () => {
-    // 1. Direct packAndValidate(): staged package prepack resets version from commit version back to 1.0.0
-    const stagedDir = makeTempDir('release-me-prepack-ver-')
-    writePkg(stagedDir, {
-      name: 'cli-linux-x64',
-      version: '1.0.0-commit-abc1234',
-      scripts: {
-        prepack:
-          "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='1.0.0';fs.writeFileSync('package.json',JSON.stringify(p,null,2))\"",
-      },
-    })
-    await expect(
-      packAndValidate({
-        packageName: 'cli-linux-x64',
-        packageRootDir: stagedDir,
-        version: '1.0.0-commit-abc1234',
-      }),
-    ).rejects.toThrow(
-      /Packed tarball for cli-linux-x64 contains cli-linux-x64@1\.0\.0, expected cli-linux-x64@1\.0\.0-commit-abc1234/,
-    )
-
-    // 2. End-to-end workflow-release-npm CLI: wrapper prepack restores old optionalDependencies pin -> fails BEFORE any npm publish
+  it('catches prepack manifest rewrites in packed tarballs before publishing any package', () => {
     const root = makeTempDir('release-me-prepack-cli-')
     const repoDir = path.join(root, 'repo')
     const binDir = path.join(root, 'bin')
+    const tmpDir = path.join(root, 'tmp')
     const npmLogPath = path.join(root, 'npm-calls.log')
     fs.mkdirSync(path.join(repoDir, '.github/workflows'), { recursive: true })
     fs.mkdirSync(binDir, { recursive: true })
+    fs.mkdirSync(tmpDir, { recursive: true })
 
     const npmStub = path.join(binDir, 'npm')
     fs.writeFileSync(
@@ -363,19 +344,14 @@ describe('pack()', () => {
       version: '1.0.0',
       files: ['index.js'],
       optionalDependencies: { 'cli-linux-x64': '1.0.0' },
-      scripts: {
-        build: 'true',
-        release: 'release-me',
-        prepack:
-          "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.optionalDependencies['cli-linux-x64']='1.0.0';fs.writeFileSync('package.json',JSON.stringify(p,null,2))\"",
-      },
+      scripts: { build: 'true', release: 'release-me' },
     })
     fs.writeFileSync(path.join(repoDir, 'index.js'), 'export {}\n')
     execFileSync('git', ['add', '.'], { cwd: repoDir, env: gitEnv })
     execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: repoDir, env: gitEnv })
+    const headShort = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim()
 
     const extraDir = path.join(repoDir, 'npm-dist/cli-linux-x64')
-    writePkg(extraDir, { name: 'cli-linux-x64', version: '1.0.0', os: ['linux'], cpu: ['x64'] })
 
     const runCli = (extraEnv: Record<string, string> = {}) => {
       fs.rmSync(npmLogPath, { force: true })
@@ -387,6 +363,7 @@ describe('pack()', () => {
           env: {
             ...process.env,
             PATH: `${binDir}:${process.env.PATH ?? ''}`,
+            TMPDIR: tmpDir,
             RELEASE_TAG: '',
             COMMIT_RELEASE__PACKAGE_NAME: '',
             ...extraEnv,
@@ -398,10 +375,42 @@ describe('pack()', () => {
       return { status: res.status, output: `${res.stdout}${res.stderr}`, npmCalls }
     }
 
-    const failedRun = runCli()
-    expect(failedRun.status).toBe(1)
-    expect(failedRun.output).toContain('pins optionalDependency cli-linux-x64 to 1.0.0')
-    expect(failedRun.npmCalls.filter((c) => c.startsWith('publish '))).toEqual([])
+    // 1. Staged binary prepack resets its version back to 1.0.0 -> fails BEFORE any npm publish
+    writePkg(extraDir, {
+      name: 'cli-linux-x64',
+      version: '1.0.0',
+      os: ['linux'],
+      cpu: ['x64'],
+      scripts: {
+        prepack:
+          "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='1.0.0';fs.writeFileSync('package.json',JSON.stringify(p,null,2))\"",
+      },
+    })
+    const binaryFailedRun = runCli()
+    expect(binaryFailedRun.status).toBe(1)
+    expect(binaryFailedRun.output).toContain(
+      `Packed tarball for cli-linux-x64 contains cli-linux-x64@1.0.0, expected cli-linux-x64@1.0.0-commit-${headShort}`,
+    )
+    expect(binaryFailedRun.npmCalls.filter((c) => c.startsWith('publish '))).toEqual([])
+
+    // 2. Wrapper prepack restores old optionalDependencies pin -> fails BEFORE any npm publish
+    writePkg(repoDir, {
+      name: 'cli',
+      version: '1.0.0',
+      files: ['index.js'],
+      optionalDependencies: { 'cli-linux-x64': '1.0.0' },
+      scripts: {
+        build: 'true',
+        release: 'release-me',
+        prepack:
+          "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.optionalDependencies['cli-linux-x64']='1.0.0';fs.writeFileSync('package.json',JSON.stringify(p,null,2))\"",
+      },
+    })
+    writePkg(extraDir, { name: 'cli-linux-x64', version: '1.0.0', os: ['linux'], cpu: ['x64'] })
+    const wrapperFailedRun = runCli()
+    expect(wrapperFailedRun.status).toBe(1)
+    expect(wrapperFailedRun.output).toContain('pins optionalDependency cli-linux-x64 to 1.0.0')
+    expect(wrapperFailedRun.npmCalls.filter((c) => c.startsWith('publish '))).toEqual([])
 
     // 3. Clean run with cli-linux-x64 already published: skips cli-linux-x64 and publishes only cli once
     writePkg(repoDir, {
@@ -412,7 +421,6 @@ describe('pack()', () => {
       scripts: { build: 'true', release: 'release-me' },
     })
     writePkg(extraDir, { name: 'cli-linux-x64', version: '1.0.0', os: ['linux'], cpu: ['x64'] })
-    const headShort = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim()
     const cleanRun = runCli({ ALREADY_PUBLISHED: `cli-linux-x64@1.0.0-commit-${headShort}` })
     expect(cleanRun.status, cleanRun.output).toBe(0)
     expect(cleanRun.output).toContain(`cli-linux-x64@1.0.0-commit-${headShort} is already published, skipping it.`)
