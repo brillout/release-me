@@ -570,6 +570,77 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
     })
     expect(getNpmReleaseWorkflow(doubleQuotedSubDir)?.fileName).toBe('release.yml')
   })
+  it('recognizes YAML anchors on flow step mappings in single-line and multiline flow sequences', () => {
+    const singleLineCustomDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps: [ { uses: actions/checkout@v7 }, &publish { run: "pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*" } ]',
+        '  retry:',
+        '    runs-on: ubuntu-latest',
+        '    steps: [ *publish ]',
+        '  sync:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: pnpm exec release-me generate-github-releases',
+      ].join('\n'),
+    })
+    const singleLineWf = getNpmReleaseWorkflow(singleLineCustomDir)!
+    expect(singleLineWf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
+    expect(publishesViaGitHubAction(singleLineCustomDir)).toBe(true)
+    expect(workflowFileRunsNpmRelease(singleLineCustomDir, singleLineWf)).toBe(true)
+    expect(workflowFileHasExtraPackages(singleLineCustomDir, singleLineWf)).toBe(true)
+    expect(workflowFileAlwaysUsesExtraPackages(singleLineCustomDir, singleLineWf)).toBe(true)
+
+    const multilineCustomDir = createRepo({
+      'release.yml': [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps: [',
+        '      { uses: actions/checkout@v7 },',
+        '      &publish {',
+        '        run: "pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*"',
+        '      }',
+        '    ]',
+      ].join('\n'),
+    })
+    const multilineWf = getNpmReleaseWorkflow(multilineCustomDir)!
+    expect(multilineWf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
+    expect(workflowFileAlwaysUsesExtraPackages(multilineCustomDir, multilineWf)).toBe(true)
+
+    const blockFlowAnchoredDir = createRepo({
+      'release.yml': publishJob(
+        '- &publish { run: "pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*" }',
+      ),
+    })
+    expect(getNpmReleaseWorkflow(blockFlowAnchoredDir)?.fileName).toBe('release.yml')
+
+    const managedAnchoredDir = createRepo({
+      'release-npm.yml': [
+        'on: [workflow_dispatch]',
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps: [&publish {run: "pnpm exec release-me workflow-release-npm"}]',
+      ].join('\n'),
+    })
+    expect(getFileNames(managedAnchoredDir, {}, false)).toEqual({ toInit: ['release-npm.yml'], skipped: [] })
+    expect(getNpmReleaseWorkflow(managedAnchoredDir)).toEqual({
+      fileName: 'release-npm.yml',
+      filePath: '.github/workflows/release-npm.yml',
+      isManaged: true,
+    })
+  })
 })
 
 describe('hasWorkflowDispatch()', () => {

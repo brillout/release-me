@@ -513,8 +513,9 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
         const prop = unquoteYamlScalar(jobPropMatch[1]!)
         const rest = jobPropMatch[2]!.trim()
         if (prop === 'steps') {
-          if (rest.startsWith('[')) {
-            const { value, nextIndex } = readFlowCollection(lines, i, rest, ']')
+          const stepsRest = stripLeadingYamlAnchor(rest)
+          if (stepsRest.startsWith('[')) {
+            const { value, nextIndex } = readFlowCollection(lines, i, stepsRest, ']')
             for (const runCmd of extractRunsFromFlowSequence(value)) currentJob.runCommands.push(runCmd)
             i = nextIndex
             continue
@@ -564,9 +565,10 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     const seqPrefix = /^-\s+/.exec(trimmed)
     const keyIndent = seqPrefix ? indent + seqPrefix[0].length : indent
     const afterDash = seqPrefix ? trimmed.slice(seqPrefix[0].length) : trimmed
+    const stepRest = seqPrefix ? stripLeadingYamlAnchor(afterDash) : afterDash
 
-    if (afterDash.startsWith('{')) {
-      const { value, nextIndex } = readFlowCollection(lines, i, afterDash, '}')
+    if (stepRest.startsWith('{')) {
+      const { value, nextIndex } = readFlowCollection(lines, i, stepRest, '}')
       const rawRun = extractRawFieldFromFlowMapping(value, 'run')
       if (rawRun !== null) currentJob.runCommands.push(unquoteYamlScalar(rawRun))
       i = nextIndex
@@ -679,6 +681,10 @@ function extractRunsFromFlowSequence(sequence: string): string[] {
   while (i < body.length) {
     while (i < body.length && /[\s,]/.test(body[i]!)) i++
     if (i >= body.length) break
+    if (body[i] === '&') {
+      while (i < body.length && !/[\s,[\]{}]/.test(body[i]!)) i++
+      while (i < body.length && /\s/.test(body[i]!)) i++
+    }
     if (body[i] === '{') {
       const closeIdx = findFlowClose(body, i, '}')
       const end = closeIdx === -1 ? body.length : closeIdx + 1
