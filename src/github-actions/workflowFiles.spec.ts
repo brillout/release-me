@@ -844,6 +844,58 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
     })
     expect(getNpmReleaseWorkflow(quotedCommandOnlyDir)).toBe(null)
   })
+  it('recognizes YAML anchors on run scalars across block, folded, flow, and managed workflows', () => {
+    const cases = [
+      publishJob([
+        '- run: &publish pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+        '- run: pnpm exec release-me generate-github-releases',
+      ]),
+      publishJob([
+        '- run: &publish >-',
+        '    pnpm exec release-me',
+        '    workflow-release-npm --extra-packages npm-dist/cli-*',
+        '- run: pnpm exec release-me generate-github-releases',
+      ]),
+      [
+        'jobs:',
+        '  publish:',
+        '    runs-on: ubuntu-latest',
+        '    steps: [ { run: &publish "pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*" } ]',
+        '  sync:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: pnpm exec release-me generate-github-releases',
+      ].join('\n'),
+      publishJob([
+        '- { run: &publish "pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*" }',
+        '- run: pnpm exec release-me generate-github-releases',
+      ]),
+    ]
+    for (const content of cases) {
+      const dir = createRepo({ 'release.yml': content })
+      const wf = getNpmReleaseWorkflow(dir)!
+      expect(wf).toEqual({
+        fileName: 'release.yml',
+        filePath: '.github/workflows/release.yml',
+        isManaged: false,
+      })
+      expect(workflowFileRunsNpmRelease(dir, wf)).toBe(true)
+      expect(workflowFileHasExtraPackages(dir, wf)).toBe(true)
+      expect(workflowFileAlwaysUsesExtraPackages(dir, wf)).toBe(true)
+      expect(getFileNames(dir, {}, false)).toEqual({ toInit: [], skipped: [] })
+    }
+
+    const managedDir = createRepo({
+      'release-npm.yml': publishJob('- run: &publish pnpm exec release-me workflow-release-npm'),
+    })
+    expect(getFileNames(managedDir, {}, false)).toEqual({ toInit: ['release-npm.yml'], skipped: [] })
+    expect(getNpmReleaseWorkflow(managedDir)?.isManaged).toBe(true)
+
+    const anchoredEchoDir = createRepo({
+      'release.yml': publishJob('- run: &note echo "pnpm exec release-me workflow-release-npm"'),
+    })
+    expect(getNpmReleaseWorkflow(anchoredEchoDir)).toBe(null)
+  })
 })
 
 describe('hasWorkflowDispatch()', () => {

@@ -618,7 +618,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     if (stepRest.startsWith('{')) {
       const { value, nextIndex } = readFlowCollection(lines, i, stepRest, '}')
       const rawRun = extractRawFieldFromFlowMapping(value, 'run')
-      if (rawRun !== null) currentJob.runCommands.push(unquoteYamlScalar(rawRun))
+      if (rawRun !== null) currentJob.runCommands.push(unquoteYamlScalar(stripLeadingYamlAnchor(rawRun)))
       i = nextIndex
       continue
     }
@@ -637,7 +637,8 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
       continue
     }
 
-    const block = readBlockScalar(lines, i, keyIndent, rest)
+    const restValue = key === 'run' ? stripLeadingYamlAnchor(rest) : rest
+    const block = readBlockScalar(lines, i, keyIndent, restValue)
     if (block) {
       if (key === 'run') currentJob.runCommands.push(block.value)
       i = block.nextIndex
@@ -645,7 +646,7 @@ function parseWorkflowJobs(content: string): ParsedJob[] {
     }
 
     if (key === 'run') {
-      const { value, nextIndex } = readSingleOrMultilineScalar(lines, i, keyIndent, rest)
+      const { value, nextIndex } = readSingleOrMultilineScalar(lines, i, keyIndent, restValue)
       currentJob.runCommands.push(value)
       i = nextIndex
       continue
@@ -737,7 +738,7 @@ function extractRunsFromFlowSequence(sequence: string): string[] {
       const closeIdx = findFlowClose(body, i, '}')
       const end = closeIdx === -1 ? body.length : closeIdx + 1
       const rawRun = extractRawFieldFromFlowMapping(body.slice(i, end), 'run')
-      if (rawRun !== null) runs.push(unquoteYamlScalar(rawRun))
+      if (rawRun !== null) runs.push(unquoteYamlScalar(stripLeadingYamlAnchor(rawRun)))
       i = end
       continue
     }
@@ -997,7 +998,7 @@ function preprocessShellScript(script: string): string {
       continue
     }
     if (ch === '$' && script[i + 1] === "'") {
-      const end = findAnsiCQuoteEnd(script, i)
+      const end = findShellQuoteEnd(script, i + 1)
       const close = end === -1 ? script.length - 1 : end
       out += script.slice(i, close + 1)
       i = close
@@ -1106,24 +1107,17 @@ function matchCommandSubSpan(text: string, start: number): { contentStart: numbe
     return { contentStart: start + 2, end: findBalancedParenEnd(text, start + 1) }
   }
   if (text[start] === '`') {
-    const end = findBacktickEnd(text, start)
+    const end = findShellQuoteEnd(text, start)
     if (end !== -1) return { contentStart: start + 1, end }
   }
   return null
 }
 
-function findAnsiCQuoteEnd(text: string, start: number): number {
-  for (let i = start + 2; i < text.length; i++) {
-    if (text[i] === '\\') i++
-    else if (text[i] === "'") return i
-  }
-  return -1
-}
-
-function findBacktickEnd(text: string, start: number): number {
+function findShellQuoteEnd(text: string, start: number): number {
+  const quote = text[start]
   for (let i = start + 1; i < text.length; i++) {
     if (text[i] === '\\') i++
-    else if (text[i] === '`') return i
+    else if (text[i] === quote) return i
   }
   return -1
 }
@@ -1147,7 +1141,7 @@ function findBalancedParenEnd(text: string, openParenIndex: number): number {
       continue
     }
     if (!inDouble && ch === '$' && text[i + 1] === "'") {
-      const end = findAnsiCQuoteEnd(text, i)
+      const end = findShellQuoteEnd(text, i + 1)
       if (end === -1) return -1
       i = end
       continue
@@ -1196,7 +1190,7 @@ function extractCommandSubstitutions(script: string): string[] {
       continue
     }
     if (!inDouble && ch === '$' && script[i + 1] === "'") {
-      const end = findAnsiCQuoteEnd(script, i)
+      const end = findShellQuoteEnd(script, i + 1)
       i = end === -1 ? script.length - 1 : end
       continue
     }
@@ -1246,7 +1240,7 @@ function splitShellCommands(script: string): string[] {
         }
       }
     } else if (ch === '$' && script[i + 1] === "'") {
-      const end = findAnsiCQuoteEnd(script, i)
+      const end = findShellQuoteEnd(script, i + 1)
       const close = end === -1 ? script.length - 1 : end
       current += script.slice(i, close + 1)
       i = close
@@ -1327,7 +1321,7 @@ function tokenizeShellSegment(segment: string): string[] {
         }
       }
     } else if (ch === '$' && segment[i + 1] === "'") {
-      const end = findAnsiCQuoteEnd(segment, i)
+      const end = findShellQuoteEnd(segment, i + 1)
       const close = end === -1 ? segment.length : end
       for (let j = i + 2; j < close; j++) {
         if (segment[j] === '\\' && j + 1 < close) current += segment[++j]!

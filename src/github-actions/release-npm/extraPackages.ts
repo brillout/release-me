@@ -2,7 +2,6 @@ export { applyExtraPackagesForCommitRelease }
 export { planExtraPackagesForCommitRelease }
 export { resolveExtraPackages }
 export { validateExtraPackageVersions }
-export type { CommitReleaseExtraPlan }
 export type { ExtraPackage }
 
 import * as fs from 'node:fs'
