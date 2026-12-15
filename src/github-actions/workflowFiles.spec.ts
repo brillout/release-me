@@ -641,6 +641,120 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
       isManaged: true,
     })
   })
+  it('tracks multiline single and double quotes across lines without false positives while keeping real double-quoted substitutions', () => {
+    const multilineSingleBacktickDir = createRepo({
+      'release.yml': publishJob([
+        '- run: |',
+        "    echo '### Example command",
+        '    `pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*`',
+        '    \' >> "$GITHUB_STEP_SUMMARY"',
+      ]),
+    })
+    expect(getNpmReleaseWorkflow(multilineSingleBacktickDir)).toBe(null)
+    expect(publishesViaGitHubAction(multilineSingleBacktickDir)).toBe(false)
+
+    const multilineSingleSubDir = createRepo({
+      'release.yml': publishJob([
+        '- run: |',
+        "    echo '### Example command",
+        '    $(pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*)',
+        '    \' >> "$GITHUB_STEP_SUMMARY"',
+      ]),
+    })
+    expect(getNpmReleaseWorkflow(multilineSingleSubDir)).toBe(null)
+
+    const multilineDoubleBareDir = createRepo({
+      'release.yml': publishJob([
+        '- run: |',
+        '    echo "### Example command',
+        '    pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+        '    " >> "$GITHUB_STEP_SUMMARY"',
+      ]),
+    })
+    expect(getNpmReleaseWorkflow(multilineDoubleBareDir)).toBe(null)
+
+    const arrayAndEchoBraceDir = createRepo({
+      'release.yml': publishJob([
+        '- run: |',
+        '    arr=(foo pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*)',
+        '    echo { pnpm exec release-me workflow-release-npm; }',
+        '    echo $(( 1 + 2 ))',
+      ]),
+    })
+    expect(getNpmReleaseWorkflow(arrayAndEchoBraceDir)).toBe(null)
+
+    const multilineDoubleRealSubDir = createRepo({
+      'release.yml': publishJob([
+        '- run: |',
+        '    msg="Publishing:',
+        '    $(pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*)',
+        '    done"',
+      ]),
+    })
+    const doubleSubWf = getNpmReleaseWorkflow(multilineDoubleRealSubDir)!
+    expect(doubleSubWf?.fileName).toBe('release.yml')
+    expect(workflowFileAlwaysUsesExtraPackages(multilineDoubleRealSubDir, doubleSubWf)).toBe(true)
+
+    const multilineDoubleBacktickDir = createRepo({
+      'release.yml': publishJob([
+        '- run: |',
+        '    msg="Publishing:',
+        '    `pnpm exec release-me workflow-release-npm`',
+        '    done"',
+      ]),
+    })
+    expect(getNpmReleaseWorkflow(multilineDoubleBacktickDir)?.fileName).toBe('release.yml')
+  })
+  it('recognizes subshells, brace groups, time prefixes, and multiline command substitutions on managed and custom workflows', () => {
+    const extraCmd = 'pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*'
+    const scripts = [
+      [`if ! (${extraCmd}); then exit 1; fi`],
+      [`time ${extraCmd}`],
+      [`time -p ${extraCmd}`],
+      [`{ ${extraCmd}; } | tee release.log`],
+      [`if output=$(`, `  # don't break on )`, `  ${extraCmd}); then echo "$output"; fi`],
+    ]
+    for (const lines of scripts) {
+      const customDir = createRepo({
+        'release.yml': publishJob([
+          '- run: |',
+          ...lines.map((l) => `    ${l}`),
+          '- run: pnpm exec release-me generate-github-releases',
+        ]),
+      })
+      const wf = getNpmReleaseWorkflow(customDir)!
+      expect(wf).toEqual({
+        fileName: 'release.yml',
+        filePath: '.github/workflows/release.yml',
+        isManaged: false,
+      })
+      expect(workflowFileRunsNpmRelease(customDir, wf)).toBe(true)
+      expect(workflowFileHasExtraPackages(customDir, wf)).toBe(true)
+      expect(workflowFileAlwaysUsesExtraPackages(customDir, wf)).toBe(true)
+      expect(getGitHubReleaseWorkflow(customDir)).toEqual(wf)
+      expect(getFileNames(customDir, {}, false)).toEqual({ toInit: [], skipped: [] })
+
+      const managedDir = createRepo({
+        'release-npm.yml': publishJob([
+          '- run: |',
+          ...lines.map((l) => `    ${l.replace(' --extra-packages npm-dist/cli-*', '')}`),
+        ]),
+      })
+      expect(getFileNames(managedDir, {}, false)).toEqual({ toInit: ['release-npm.yml'], skipped: [] })
+      expect(getNpmReleaseWorkflow(managedDir)).toEqual({
+        fileName: 'release-npm.yml',
+        filePath: '.github/workflows/release-npm.yml',
+        isManaged: true,
+      })
+    }
+
+    const braceExpansionDir = createRepo({
+      'release.yml': publishJob('- run: pnpm exec release-me workflow-release-npm --extra-packages npm-dist/{a,b}'),
+    })
+    const braceWf = getNpmReleaseWorkflow(braceExpansionDir)!
+    expect(braceWf?.fileName).toBe('release.yml')
+    expect(workflowFileAlwaysUsesExtraPackages(braceExpansionDir, braceWf)).toBe(true)
+  })
 })
 
 describe('hasWorkflowDispatch()', () => {

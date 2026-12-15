@@ -835,65 +835,14 @@ function parseEnvironmentValue(raw: string): string | 'dynamic' | undefined {
 
 function getMatchingCommandTokens(script: string, command: string): string[][] {
   const expected = command.split(' ')
-  const logicalLines: string[] = []
-  let current = ''
-  const pendingHeredocs: { delimiter: string; stripTabs: boolean }[] = []
-  for (const rawLine of script.split('\n')) {
-    if (pendingHeredocs.length > 0) {
-      const active = pendingHeredocs[0]!
-      const candidate = active.stripTabs ? rawLine.replace(/^\t+/, '') : rawLine
-      if (candidate === active.delimiter) pendingHeredocs.shift()
-      continue
-    }
-    const stripped = stripShellComment(rawLine)
-    current = current ? `${current} ${stripped.trimStart()}` : stripped
-    if (/\\$/.test(current.trimEnd())) {
-      current = current.trimEnd().slice(0, -1)
-    } else {
-      for (const hd of extractHeredocDelimiters(current)) pendingHeredocs.push(hd)
-      logicalLines.push(current)
-      current = ''
-    }
-  }
-  if (current) logicalLines.push(current)
   const matches: string[][] = []
-  const shellPrefixes = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', 'exec', 'command', '!'])
-  const queue = [...logicalLines]
+  const shellPrefixes = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', 'exec', 'command', '!', '{'])
+  const queue = [script]
   for (let q = 0; q < queue.length; q++) {
-    const line = queue[q]!
-    for (const sub of extractCommandSubstitutions(line)) queue.push(sub)
-    for (const segment of splitShellCommands(line)) {
-      const tokens = tokenizeShellSegment(segment)
-      let start = 0
-      while (start < tokens.length) {
-        const tok = tokens[start]!
-        if (shellPrefixes.has(tok) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
-          start++
-          continue
-        }
-        if (tok === 'env') {
-          start++
-          while (start < tokens.length) {
-            const opt = tokens[start]!
-            if (opt === '--') {
-              start++
-              break
-            }
-            if (opt === '-u' || opt === '--unset' || opt === '-C' || opt === '--chdir') {
-              start += 2
-              continue
-            }
-            if (opt.startsWith('-')) {
-              start++
-              continue
-            }
-            break
-          }
-          continue
-        }
-        break
-      }
-      const cmdTokens = tokens.slice(start)
+    const cleaned = preprocessShellScript(queue[q]!)
+    for (const sub of extractCommandSubstitutions(cleaned)) queue.push(sub)
+    for (const segment of splitShellCommands(cleaned)) {
+      const cmdTokens = stripLeadingShellPrefixes(tokenizeShellSegment(segment), shellPrefixes)
       if (cmdTokens.length >= expected.length && expected.every((tok, idx) => cmdTokens[idx] === tok)) {
         matches.push(cmdTokens)
       }
@@ -902,9 +851,186 @@ function getMatchingCommandTokens(script: string, command: string): string[][] {
   return matches
 }
 
+function stripLeadingShellPrefixes(tokens: string[], shellPrefixes: Set<string>): string[] {
+  let start = 0
+  while (start < tokens.length) {
+    const tok = tokens[start]!
+    if (shellPrefixes.has(tok) || /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(tok)) {
+      start++
+      continue
+    }
+    if (tok === 'time') {
+      start++
+      while (start < tokens.length && (tokens[start] === '-p' || tokens[start] === '--')) {
+        const opt = tokens[start++]!
+        if (opt === '--') break
+      }
+      continue
+    }
+    if (tok === 'env') {
+      start++
+      while (start < tokens.length) {
+        const opt = tokens[start]!
+        if (opt === '--') {
+          start++
+          break
+        }
+        if (opt === '-u' || opt === '--unset' || opt === '-C' || opt === '--chdir') {
+          start += 2
+          continue
+        }
+        if (opt.startsWith('-')) {
+          start++
+          continue
+        }
+        break
+      }
+      continue
+    }
+    break
+  }
+  return tokens.slice(start)
+}
+
+function preprocessShellScript(script: string): string {
+  let out = ''
+  let inSingle = false
+  let inDouble = false
+  const pendingHeredocs: { delimiter: string; stripTabs: boolean }[] = []
+
+  for (let i = 0; i < script.length; i++) {
+    const ch = script[i]!
+    if (inSingle) {
+      if (ch === "'") inSingle = false
+      out += ch
+      continue
+    }
+    if (inDouble) {
+      if (ch === '\\' && i + 1 < script.length) {
+        if (script[i + 1] === '\n') {
+          i++
+          continue
+        }
+        out += ch + script[i + 1]!
+        i++
+        continue
+      }
+      if (ch === '"') {
+        inDouble = false
+        out += ch
+        continue
+      }
+      const sub = matchCommandSubSpan(script, i)
+      if (sub) {
+        const end = sub.end === -1 ? script.length - 1 : sub.end
+        out += script.slice(i, end + 1)
+        i = end
+        continue
+      }
+      out += ch
+      continue
+    }
+    if (ch === "'") {
+      inSingle = true
+      out += ch
+      continue
+    }
+    if (ch === '"') {
+      inDouble = true
+      out += ch
+      continue
+    }
+    if (ch === '\\' && i + 1 < script.length) {
+      if (script[i + 1] === '\n') {
+        i++
+        continue
+      }
+      out += ch + script[i + 1]!
+      i++
+      continue
+    }
+    if (ch === '#' && (out.length === 0 || /[\s;|&()<>]/.test(out[out.length - 1]!))) {
+      while (i < script.length && script[i] !== '\n') i++
+      i--
+      continue
+    }
+    const sub = matchCommandSubSpan(script, i)
+    if (sub) {
+      const end = sub.end === -1 ? script.length - 1 : sub.end
+      out += script.slice(i, end + 1)
+      i = end
+      continue
+    }
+    if (ch === '<' && script[i + 1] === '<') {
+      if (script[i + 2] === '<') {
+        out += '<<<'
+        i += 2
+        continue
+      }
+      const hd = readHeredocDelimiter(script, i + 2)
+      if (hd) {
+        pendingHeredocs.push(hd.heredoc)
+        out += script.slice(i, hd.endIndex)
+        i = hd.endIndex - 1
+        continue
+      }
+    }
+    if (ch === '\n') {
+      out += '\n'
+      if (pendingHeredocs.length > 0) i = skipHeredocBodies(script, i + 1, pendingHeredocs) - 1
+      continue
+    }
+    out += ch
+  }
+  return out
+}
+
+function readHeredocDelimiter(
+  script: string,
+  start: number,
+): { heredoc: { delimiter: string; stripTabs: boolean }; endIndex: number } | null {
+  let i = start
+  let stripTabs = false
+  if (script[i] === '-') {
+    stripTabs = true
+    i++
+  }
+  while (i < script.length && (script[i] === ' ' || script[i] === '\t')) i++
+  let delimiter = ''
+  if (script[i] === "'" || script[i] === '"') {
+    const quote = script[i++]!
+    while (i < script.length && script[i] !== quote) delimiter += script[i++]!
+    if (i < script.length && script[i] === quote) i++
+  } else {
+    while (i < script.length && !/[\s;|&<>()]/.test(script[i]!)) {
+      if (script[i] === '\\' && i + 1 < script.length) i++
+      delimiter += script[i++]!
+    }
+  }
+  return delimiter ? { heredoc: { delimiter, stripTabs }, endIndex: i } : null
+}
+
+function skipHeredocBodies(
+  script: string,
+  startIndex: number,
+  pendingHeredocs: { delimiter: string; stripTabs: boolean }[],
+): number {
+  let i = startIndex
+  while (i < script.length && pendingHeredocs.length > 0) {
+    const nl = script.indexOf('\n', i)
+    const lineEnd = nl === -1 ? script.length : nl
+    const rawLine = script.slice(i, lineEnd)
+    const active = pendingHeredocs[0]!
+    const candidate = active.stripTabs ? rawLine.replace(/^\t+/, '') : rawLine
+    if (candidate === active.delimiter) pendingHeredocs.shift()
+    i = nl === -1 ? script.length : nl + 1
+  }
+  return i
+}
+
 function matchCommandSubSpan(text: string, start: number): { contentStart: number; end: number } | null {
   if (text[start] === '$' && text[start + 1] === '(' && text[start + 2] !== '(') {
-    return { contentStart: start + 2, end: findCommandSubEnd(text, start) }
+    return { contentStart: start + 2, end: findBalancedParenEnd(text, start + 1) }
   }
   if (text[start] === '`') {
     const end = findBacktickEnd(text, start)
@@ -921,11 +1047,11 @@ function findBacktickEnd(text: string, start: number): number {
   return -1
 }
 
-function findCommandSubEnd(text: string, start: number): number {
+function findBalancedParenEnd(text: string, openParenIndex: number): number {
   let depth = 1
   let inSingle = false
   let inDouble = false
-  for (let i = start + 2; i < text.length; i++) {
+  for (let i = openParenIndex + 1; i < text.length; i++) {
     const ch = text[i]!
     if (inSingle) {
       if (ch === "'") inSingle = false
@@ -941,6 +1067,10 @@ function findCommandSubEnd(text: string, start: number): number {
     }
     if (!inDouble && ch === "'") {
       inSingle = true
+      continue
+    }
+    if (!inDouble && ch === '#' && (i === openParenIndex + 1 || /[\s;|&()<>]/.test(text[i - 1]!))) {
+      while (i < text.length && text[i] !== '\n') i++
       continue
     }
     const sub = matchCommandSubSpan(text, i)
@@ -960,12 +1090,12 @@ function findCommandSubEnd(text: string, start: number): number {
   return -1
 }
 
-function extractCommandSubstitutions(line: string): string[] {
+function extractCommandSubstitutions(script: string): string[] {
   const subs: string[] = []
   let inSingle = false
   let inDouble = false
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!
+  for (let i = 0; i < script.length; i++) {
+    const ch = script[i]!
     if (inSingle) {
       if (ch === "'") inSingle = false
       continue
@@ -982,13 +1112,13 @@ function extractCommandSubstitutions(line: string): string[] {
       inSingle = true
       continue
     }
-    const sub = matchCommandSubSpan(line, i)
+    const sub = matchCommandSubSpan(script, i)
     if (sub) {
       if (sub.end !== -1) {
-        subs.push(line.slice(sub.contentStart, sub.end))
+        subs.push(script.slice(sub.contentStart, sub.end))
         i = sub.end
       } else {
-        subs.push(line.slice(sub.contentStart))
+        subs.push(script.slice(sub.contentStart))
         break
       }
     }
@@ -996,71 +1126,28 @@ function extractCommandSubstitutions(line: string): string[] {
   return subs
 }
 
-function extractHeredocDelimiters(line: string): { delimiter: string; stripTabs: boolean }[] {
-  const delimiters: { delimiter: string; stripTabs: boolean }[] = []
-  let inSingle = false
-  let inDouble = false
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!
-    if (inSingle) {
-      if (ch === "'") inSingle = false
-    } else if (inDouble) {
-      if (ch === '\\') i++
-      else if (ch === '"') inDouble = false
-    } else if (ch === "'") {
-      inSingle = true
-    } else if (ch === '"') {
-      inDouble = true
-    } else if (ch === '<' && line[i + 1] === '<') {
-      if (line[i + 2] === '<') {
-        i += 2
-        continue
-      }
-      i += 2
-      let stripTabs = false
-      if (line[i] === '-') {
-        stripTabs = true
-        i++
-      }
-      while (i < line.length && /[ \t]/.test(line[i]!)) i++
-      let delimiter = ''
-      if (line[i] === "'" || line[i] === '"') {
-        const quote = line[i++]!
-        while (i < line.length && line[i] !== quote) delimiter += line[i++]!
-      } else {
-        while (i < line.length && !/[\s;|&<>()]/.test(line[i]!)) {
-          if (line[i] === '\\' && i + 1 < line.length) i++
-          delimiter += line[i++]!
-        }
-      }
-      if (delimiter) delimiters.push({ delimiter, stripTabs })
-    }
-  }
-  return delimiters
-}
-
-function splitShellCommands(line: string): string[] {
+function splitShellCommands(script: string): string[] {
   const segments: string[] = []
   let current = ''
   let inSingle = false
   let inDouble = false
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!
+  for (let i = 0; i < script.length; i++) {
+    const ch = script[i]!
     if (inSingle) {
       if (ch === "'") inSingle = false
       current += ch
     } else if (inDouble) {
-      if (ch === '\\' && i + 1 < line.length) {
-        current += ch + line[i + 1]!
+      if (ch === '\\' && i + 1 < script.length) {
+        current += ch + script[i + 1]!
         i++
       } else if (ch === '"') {
         inDouble = false
         current += ch
       } else {
-        const sub = matchCommandSubSpan(line, i)
+        const sub = matchCommandSubSpan(script, i)
         if (sub) {
-          const end = sub.end === -1 ? line.length - 1 : sub.end
-          current += line.slice(i, end + 1)
+          const end = sub.end === -1 ? script.length - 1 : sub.end
+          current += script.slice(i, end + 1)
           i = end
         } else {
           current += ch
@@ -1072,19 +1159,41 @@ function splitShellCommands(line: string): string[] {
     } else if (ch === '"') {
       inDouble = true
       current += ch
-    } else if (ch === '\\' && i + 1 < line.length) {
-      current += ch + line[i + 1]!
+    } else if (ch === '\\' && i + 1 < script.length) {
+      current += ch + script[i + 1]!
       i++
     } else {
-      const sub = matchCommandSubSpan(line, i)
+      const sub = matchCommandSubSpan(script, i)
       if (sub) {
-        const end = sub.end === -1 ? line.length - 1 : sub.end
-        current += line.slice(i, end + 1)
+        const end = sub.end === -1 ? script.length - 1 : sub.end
+        current += script.slice(i, end + 1)
         i = end
-      } else if (ch === ';' || ch === '|' || (ch === '&' && line[i + 1] === '&')) {
+      } else if (ch === '$' && script[i + 1] === '(' && script[i + 2] === '(') {
+        const end = findBalancedParenEnd(script, i + 1)
+        const close = end === -1 ? script.length - 1 : end
+        current += script.slice(i, close + 1)
+        i = close
+      } else if (
+        ch === '(' &&
+        (script[i + 1] === '(' || /(?:^|[\s;|&()<>])[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(current))
+      ) {
+        const end = findBalancedParenEnd(script, i)
+        const close = end === -1 ? script.length - 1 : end
+        current += script.slice(i, close + 1)
+        i = close
+      } else if (
+        ch === '\n' ||
+        ch === ';' ||
+        ch === '|' ||
+        ch === '(' ||
+        ch === ')' ||
+        (ch === '&' && script[i + 1] === '&')
+      ) {
         if (current.trim()) segments.push(current)
         current = ''
-        if ((ch === '&' && line[i + 1] === '&') || (ch === '|' && line[i + 1] === '|')) i++
+        if ((ch === '&' && script[i + 1] === '&') || (ch === '|' && (script[i + 1] === '|' || script[i + 1] === '&'))) {
+          i++
+        }
       } else {
         current += ch
       }
@@ -1141,6 +1250,11 @@ function tokenizeShellSegment(segment: string): string[] {
         const end = sub.end === -1 ? segment.length - 1 : sub.end
         current += segment.slice(i, end + 1)
         i = end
+      } else if (ch === '(' && /^[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(current)) {
+        const end = findBalancedParenEnd(segment, i)
+        const close = end === -1 ? segment.length - 1 : end
+        current += segment.slice(i, close + 1)
+        i = close
       } else {
         current += ch
       }
@@ -1206,27 +1320,6 @@ function stripYamlComment(line: string): string {
         if (line[i + 1] === "'") i++
         else inSingle = false
       }
-    } else if (inDouble) {
-      if (ch === '\\') i++
-      else if (ch === '"') inDouble = false
-    } else if (ch === "'") {
-      inSingle = true
-    } else if (ch === '"') {
-      inDouble = true
-    } else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]!))) {
-      return line.slice(0, i)
-    }
-  }
-  return line
-}
-
-function stripShellComment(line: string): string {
-  let inSingle = false
-  let inDouble = false
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]
-    if (inSingle) {
-      if (ch === "'") inSingle = false
     } else if (inDouble) {
       if (ch === '\\') i++
       else if (ch === '"') inDouble = false
