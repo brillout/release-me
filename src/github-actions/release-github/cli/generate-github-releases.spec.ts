@@ -431,6 +431,56 @@ describe('generate-github-releases CLI guards', () => {
     expect(remoteShadowRes.output).toContain('CHANGELOG.md has changed')
   })
 
+  it('rejects a missing tracked package CHANGELOG.md falling back to an older root CHANGELOG.md', () => {
+    const fixture = createFixtureRepo(
+      { 'release.yml': syncWorkflow([], true) },
+      {
+        'package.json':
+          JSON.stringify({ name: 'root', private: true, repository: 'https://github.com/acme/cli' }, null, 2) + '\n',
+        'packages/cli/package.json':
+          JSON.stringify({ name: 'cli', version: '1.0.1', scripts: { release: 'release-me' } }, null, 2) + '\n',
+        'packages/cli/CHANGELOG.md': '## 1.0.1 (2026-01-02)\n* newer\n\n## 1.0.0 (2026-01-01)\n* initial\n',
+        'CHANGELOG.md': '## 1.0.0 (2026-01-01)\n* initial\n',
+      },
+    )
+    const bareDir = attachBareRemote(fixture.dir, fixture.repoDir, 'origin')
+    const baseSha = commitAndPush(fixture.repoDir, 'release 1.0.1', 'origin')
+    git(fixture.repoDir, ['tag', 'v1.0.1'])
+
+    const ciEnv = {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_TOKEN: 'dummy',
+      GITHUB_REF_TYPE: 'branch',
+      GITHUB_REF_NAME: 'main',
+      GITHUB_EVENT_NAME: 'workflow_dispatch',
+      GITHUB_SHA: baseSha,
+    }
+    const pkgChangelog = path.join(fixture.repoDir, 'packages/cli/CHANGELOG.md')
+    const pkgContent = fs.readFileSync(pkgChangelog, 'utf8')
+
+    const assertMissingRejected = () => {
+      fs.rmSync(pkgChangelog)
+      for (const args of [['--dry-run'], ['--dry-run', 'cli']]) {
+        const res = runGenerateGithubReleases(fixture, ciEnv, args)
+        expect(res.status, `args=${args.join(' ')}\n${res.output}`).toBe(1)
+        expect(res.apiRequests).toEqual([])
+        expect(res.output).toContain('in the working tree')
+      }
+      fs.writeFileSync(pkgChangelog, pkgContent)
+      const cleanRes = runGenerateGithubReleases(fixture, ciEnv, ['--dry-run'])
+      expect(cleanRes.status, cleanRes.output).toBe(0)
+      expect(cleanRes.apiRequests.length).toBeGreaterThan(0)
+    }
+
+    assertMissingRejected()
+
+    const pusherDir = path.join(fixture.dir, 'pusher')
+    git(fixture.dir, ['clone', '-q', bareDir, pusherDir])
+    fs.writeFileSync(path.join(pusherDir, 'README.md'), 'docs\n')
+    commitAndPush(pusherDir, 'docs', 'origin')
+    assertMissingRejected()
+  })
+
   it('allows unrelated untracked CHANGELOG.md files in staging or unignored node_modules during full sync', () => {
     const fixture = createFixtureRepo(
       { 'release.yml': syncWorkflow([], true) },

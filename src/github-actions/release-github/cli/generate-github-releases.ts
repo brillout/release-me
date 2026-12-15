@@ -143,8 +143,7 @@ function assertCurrentChangelogs(monorepoRootDir: string, packagesToSync: SyncPa
       )
     }
   }
-  const selectedPaths = [...new Set(packagesToSync.map((pkg) => pkg.changelogPath))]
-  const workingStatus = doWorkingChangelogsMatchRef(monorepoRootDir, authoritativeRef, selectedPaths)
+  const workingStatus = doWorkingChangelogsMatchRef(monorepoRootDir, authoritativeRef, packagesToSync)
   if (workingStatus === 'error') {
     fail(
       `Could not verify that the working CHANGELOG.md matches ${remote}/${DEFAULT_BRANCH} (${remoteMainSha.slice(
@@ -222,11 +221,16 @@ function getRemoteChangelogCandidatePaths(monorepoRootDir: string, packagesToSyn
 function doWorkingChangelogsMatchRef(
   cwd: string,
   ref: string,
-  changelogPaths: string[],
+  packagesToSync: SyncPackage[],
 ): 'unchanged' | 'changed' | 'error' {
-  for (const changelogPath of changelogPaths) {
+  const selectedPaths = new Set(packagesToSync.map((pkg) => pkg.changelogPath))
+  for (const changelogPath of getRemoteChangelogCandidatePaths(cwd, packagesToSync)) {
     const tracked = tryGit(cwd, ['--literal-pathspecs', 'ls-tree', '--name-only', ref, '--', changelogPath])
     if (tracked === null) return 'error'
+    if (!selectedPaths.has(changelogPath)) {
+      if (tracked.trim() !== '') return 'changed'
+      continue
+    }
     if (tracked.trim() === '') return 'changed'
     const committed = tryGit(cwd, ['cat-file', 'blob', `${ref}:${changelogPath}`], { maxBuffer: 64 * 1024 * 1024 })
     if (committed === null) return 'error'
