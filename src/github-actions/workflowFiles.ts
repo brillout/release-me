@@ -387,7 +387,9 @@ function findMatchingJobs(content: string | null, workflowFile: WorkflowFile): M
   if (content === null) return []
   const matched: MatchedJob[] = []
   for (const job of parseWorkflowJobs(content)) {
-    const commands = job.runCommands.flatMap((cmd) => getMatchingCommandTokens(cmd, workflowFile.command))
+    const commands = job.runCommands
+      .flatMap((cmd) => getMatchingCommandTokens(cmd, workflowFile.command))
+      .filter((tokens) => workflowFile.option !== 'github' || !tokens.includes('--dry-run'))
     if (commands.length > 0) matched.push({ commands, environment: job.environment })
   }
   return matched
@@ -919,7 +921,20 @@ function parseEnvironmentValue(raw: string): string | 'dynamic' | undefined {
 function getMatchingCommandTokens(script: string, command: string): string[][] {
   const expected = command.split(' ')
   const matches: string[][] = []
-  const shellPrefixes = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', 'exec', 'command', '!', '{'])
+  const shellPrefixes = new Set([
+    'if',
+    'then',
+    'elif',
+    'else',
+    'while',
+    'until',
+    'do',
+    'exec',
+    'command',
+    'nohup',
+    '!',
+    '{',
+  ])
   const queue = [script]
   for (let q = 0; q < queue.length; q++) {
     const cleaned = preprocessShellScript(queue[q]!)
@@ -947,6 +962,47 @@ function stripLeadingShellPrefixes(tokens: string[], shellPrefixes: Set<string>)
       while (start < tokens.length && (tokens[start] === '-p' || tokens[start] === '--')) {
         const opt = tokens[start++]!
         if (opt === '--') break
+      }
+      continue
+    }
+    if (tok === 'timeout') {
+      start++
+      while (start < tokens.length) {
+        const opt = tokens[start]!
+        if (opt === '--') {
+          start++
+          break
+        }
+        if (opt === '-k' || opt === '--kill-after' || opt === '-s' || opt === '--signal') {
+          start += 2
+          continue
+        }
+        if (opt.startsWith('-')) {
+          start++
+          continue
+        }
+        break
+      }
+      if (start < tokens.length) start++
+      continue
+    }
+    if (tok === 'nice') {
+      start++
+      while (start < tokens.length) {
+        const opt = tokens[start]!
+        if (opt === '--') {
+          start++
+          break
+        }
+        if (opt === '-n' || opt === '--adjustment') {
+          start += 2
+          continue
+        }
+        if (opt.startsWith('-')) {
+          start++
+          continue
+        }
+        break
       }
       continue
     }
@@ -1360,6 +1416,11 @@ function tokenizeShellSegment(segment: string): string[] {
         current = ''
         hasToken = false
       }
+    } else if (ch === '>' || ch === '<') {
+      if (hasToken && !/^(?:\d+|&)$/.test(current)) tokens.push(current)
+      current = ''
+      hasToken = false
+      i = skipShellRedirection(segment, i)
     } else {
       const sub = matchCommandSubSpan(segment, i)
       if (sub) {
@@ -1379,6 +1440,44 @@ function tokenizeShellSegment(segment: string): string[] {
   }
   if (hasToken) tokens.push(current)
   return tokens
+}
+
+function skipShellRedirection(segment: string, start: number): number {
+  let i = start
+  const op = segment[i]!
+  if (op === '<' && segment[i + 1] === '<' && segment[i + 2] === '<') i += 3
+  else if (
+    (op === '>' && (segment[i + 1] === '>' || segment[i + 1] === '&' || segment[i + 1] === '|')) ||
+    (op === '<' && (segment[i + 1] === '<' || segment[i + 1] === '&' || segment[i + 1] === '>'))
+  ) {
+    i += 2
+  } else {
+    i += 1
+  }
+  while (i < segment.length && (segment[i] === ' ' || segment[i] === '\t')) i++
+  let inSingle = false
+  let inDouble = false
+  for (; i < segment.length; i++) {
+    const ch = segment[i]!
+    if (inSingle) {
+      if (ch === "'") inSingle = false
+    } else if (inDouble) {
+      if (ch === '\\' && i + 1 < segment.length) i++
+      else if (ch === '"') inDouble = false
+    } else if (ch === '$' && segment[i + 1] === "'") {
+      const end = findShellQuoteEnd(segment, i + 1)
+      i = end === -1 ? segment.length - 1 : end
+    } else if (ch === "'") {
+      inSingle = true
+    } else if (ch === '"') {
+      inDouble = true
+    } else if (ch === '\\' && i + 1 < segment.length) {
+      i++
+    } else if (/[\s<>]/.test(ch)) {
+      return i - 1
+    }
+  }
+  return segment.length - 1
 }
 
 function workflowHasDispatch(content: string): boolean {

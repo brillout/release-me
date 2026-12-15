@@ -908,6 +908,52 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
     })
     expect(getNpmReleaseWorkflow(anchoredEchoDir)).toBe(null)
   })
+  it('recognizes timeout/nice wrappers and attached I/O redirections, and excludes dry-run-only GitHub sync workflows', () => {
+    const wrappedCases = [
+      'timeout 10m pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+      'timeout -k 30s --preserve-status 10m pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+      'nice -n 5 pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+      'pnpm exec release-me workflow-release-npm>publish.log --extra-packages npm-dist/cli-*',
+      'pnpm exec release-me workflow-release-npm 2>&1 --extra-packages npm-dist/cli-*',
+    ]
+    for (const cmd of wrappedCases) {
+      const customDir = createRepo({ 'release.yml': publishJob(`- run: ${cmd}`) })
+      const wf = getNpmReleaseWorkflow(customDir)!
+      expect(wf?.fileName).toBe('release.yml')
+      expect(workflowFileAlwaysUsesExtraPackages(customDir, wf)).toBe(true)
+
+      const managedDir = createRepo({
+        'release-npm.yml': publishJob(`- run: ${cmd.replace(' --extra-packages npm-dist/cli-*', '')}`),
+      })
+      expect(getFileNames(managedDir, {}, false)).toEqual({ toInit: ['release-npm.yml'], skipped: [] })
+      expect(getNpmReleaseWorkflow(managedDir)?.isManaged).toBe(true)
+    }
+
+    const dryRunOnlyDir = createRepo({
+      'preview.yml': [
+        'on: [workflow_dispatch]',
+        'jobs:',
+        '  preview:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: pnpm exec release-me generate-github-releases --dry-run',
+      ].join('\n'),
+    })
+    expect(getGitHubReleaseWorkflow(dryRunOnlyDir)).toBe(null)
+    expect(getFileNames(dryRunOnlyDir, {}, false)).toEqual({
+      toInit: ['release-npm.yml', 'release-github.yml'],
+      skipped: [],
+    })
+
+    const previewPlusRealDir = createRepo({
+      'preview.yml': publishJob('- run: pnpm exec release-me generate-github-releases --dry-run'),
+      'release.yml': publishJob([
+        '- run: pnpm exec release-me workflow-release-npm',
+        '- run: pnpm exec release-me generate-github-releases',
+      ]),
+    })
+    expect(getGitHubReleaseWorkflow(previewPlusRealDir)?.fileName).toBe('release.yml')
+  })
 })
 
 describe('hasWorkflowDispatch()', () => {

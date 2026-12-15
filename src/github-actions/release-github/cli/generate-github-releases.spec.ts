@@ -318,6 +318,50 @@ describe('generate-github-releases CLI guards', () => {
     expect(noChanges.output).toContain('No CHANGELOG.md changes detected')
   })
 
+  it('rejects a modified working CHANGELOG.md even when HEAD matches remote main, while allowing unrelated dirty files', () => {
+    const fixture = createFixtureRepo(
+      { 'release.yml': syncWorkflow() },
+      { 'CHANGELOG.md': '## 1.0.1 (2026-01-02)\n* newer\n\n## 1.0.0 (2026-01-01)\n* initial\n' },
+    )
+    attachBareRemote(fixture.dir, fixture.repoDir, 'origin')
+    commitAndPush(fixture.repoDir, 'release 1.0.1', 'origin')
+    git(fixture.repoDir, ['tag', 'v1.0.1'])
+
+    // Unrelated dirty file is fine
+    fs.writeFileSync(path.join(fixture.repoDir, 'README.md'), 'dirty note\n')
+    const cleanChangelog = runGenerateGithubReleases(
+      fixture,
+      {
+        GITHUB_ACTIONS: 'true',
+        GITHUB_TOKEN: 'dummy',
+        GITHUB_REF_TYPE: 'branch',
+        GITHUB_REF_NAME: 'main',
+        GITHUB_EVENT_NAME: 'workflow_dispatch',
+      },
+      ['--dry-run'],
+    )
+    expect(cleanChangelog.status, cleanChangelog.output).toBe(0)
+    expect(cleanChangelog.apiRequests.length).toBeGreaterThan(0)
+
+    // Overwriting working CHANGELOG.md with an older snapshot must fail before any API call
+    fs.writeFileSync(path.join(fixture.repoDir, 'CHANGELOG.md'), '## 1.0.0 (2026-01-01)\n* initial\n')
+    const dirtyChangelog = runGenerateGithubReleases(
+      fixture,
+      {
+        GITHUB_ACTIONS: 'true',
+        GITHUB_TOKEN: 'dummy',
+        GITHUB_REF_TYPE: 'branch',
+        GITHUB_REF_NAME: 'main',
+        GITHUB_EVENT_NAME: 'workflow_dispatch',
+      },
+      ['--dry-run'],
+    )
+    expect(dirtyChangelog.status).toBe(1)
+    expect(dirtyChangelog.apiRequests).toEqual([])
+    expect(dirtyChangelog.output).toContain('differs from origin/main')
+    expect(dirtyChangelog.output).toContain('in the working tree')
+  })
+
   it.each([
     {
       name: 'combined workflow beside managed release-npm.yml',
