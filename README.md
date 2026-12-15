@@ -229,8 +229,8 @@ jobs:
       # Download build artifacts and stage each platform package outside the wrapper's `files` (or package dir):
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
-      - run: node scripts/stage-platform-packages.mjs --in artifacts --out ../npm-dist
+          path: ../artifacts
+      - run: node scripts/stage-platform-packages.mjs --in ../artifacts --out ../npm-dist
       - run: pnpm exec release-me workflow-release-npm --extra-packages ../npm-dist/my-pkg-*
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && !inputs.commit_release__commit_ref && github.ref_name || '' }}
