@@ -802,6 +802,48 @@ describe('getNpmReleaseWorkflow() & publishesViaGitHubAction()', () => {
     expect(braceWf?.fileName).toBe('release.yml')
     expect(workflowFileAlwaysUsesExtraPackages(braceExpansionDir, braceWf)).toBe(true)
   })
+  it("handles Bash ANSI-C $'...' quotes with escaped apostrophes and backslashes before publish commands", () => {
+    const customDir = createRepo({
+      'release.yml': publishJob([
+        '- run: |',
+        "    echo $'### What\\'s new\\n' >> \"$GITHUB_STEP_SUMMARY\"",
+        String.raw`    echo $'trailing backslash \\' >> "$GITHUB_STEP_SUMMARY"`,
+        '    pnpm exec release-me workflow-release-npm --extra-packages npm-dist/cli-*',
+        '- run: pnpm exec release-me generate-github-releases',
+      ]),
+    })
+    const wf = getNpmReleaseWorkflow(customDir)!
+    expect(wf).toEqual({
+      fileName: 'release.yml',
+      filePath: '.github/workflows/release.yml',
+      isManaged: false,
+    })
+    expect(workflowFileRunsNpmRelease(customDir, wf)).toBe(true)
+    expect(workflowFileHasExtraPackages(customDir, wf)).toBe(true)
+    expect(workflowFileAlwaysUsesExtraPackages(customDir, wf)).toBe(true)
+
+    const managedDir = createRepo({
+      'release-npm.yml': publishJob([
+        '- run: |',
+        "    echo $'### What\\'s new\\n' >> \"$GITHUB_STEP_SUMMARY\"",
+        '    pnpm exec release-me workflow-release-npm',
+      ]),
+    })
+    expect(getFileNames(managedDir, {}, false)).toEqual({ toInit: ['release-npm.yml'], skipped: [] })
+    expect(getNpmReleaseWorkflow(managedDir)).toEqual({
+      fileName: 'release-npm.yml',
+      filePath: '.github/workflows/release-npm.yml',
+      isManaged: true,
+    })
+
+    const quotedCommandOnlyDir = createRepo({
+      'release.yml': publishJob([
+        '- run: |',
+        "    echo $'### Don\\'t run:\\n`pnpm exec release-me workflow-release-npm`\\n$(pnpm exec release-me workflow-release-npm)'",
+      ]),
+    })
+    expect(getNpmReleaseWorkflow(quotedCommandOnlyDir)).toBe(null)
+  })
 })
 
 describe('hasWorkflowDispatch()', () => {

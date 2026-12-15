@@ -996,6 +996,13 @@ function preprocessShellScript(script: string): string {
       out += ch
       continue
     }
+    if (ch === '$' && script[i + 1] === "'") {
+      const end = findAnsiCQuoteEnd(script, i)
+      const close = end === -1 ? script.length - 1 : end
+      out += script.slice(i, close + 1)
+      i = close
+      continue
+    }
     if (ch === "'") {
       inSingle = true
       out += ch
@@ -1105,6 +1112,14 @@ function matchCommandSubSpan(text: string, start: number): { contentStart: numbe
   return null
 }
 
+function findAnsiCQuoteEnd(text: string, start: number): number {
+  for (let i = start + 2; i < text.length; i++) {
+    if (text[i] === '\\') i++
+    else if (text[i] === "'") return i
+  }
+  return -1
+}
+
 function findBacktickEnd(text: string, start: number): number {
   for (let i = start + 1; i < text.length; i++) {
     if (text[i] === '\\') i++
@@ -1129,6 +1144,12 @@ function findBalancedParenEnd(text: string, openParenIndex: number): number {
     }
     if (ch === '"') {
       inDouble = !inDouble
+      continue
+    }
+    if (!inDouble && ch === '$' && text[i + 1] === "'") {
+      const end = findAnsiCQuoteEnd(text, i)
+      if (end === -1) return -1
+      i = end
       continue
     }
     if (!inDouble && ch === "'") {
@@ -1172,6 +1193,11 @@ function extractCommandSubstitutions(script: string): string[] {
     }
     if (ch === '"') {
       inDouble = !inDouble
+      continue
+    }
+    if (!inDouble && ch === '$' && script[i + 1] === "'") {
+      const end = findAnsiCQuoteEnd(script, i)
+      i = end === -1 ? script.length - 1 : end
       continue
     }
     if (!inDouble && ch === "'") {
@@ -1219,6 +1245,11 @@ function splitShellCommands(script: string): string[] {
           current += ch
         }
       }
+    } else if (ch === '$' && script[i + 1] === "'") {
+      const end = findAnsiCQuoteEnd(script, i)
+      const close = end === -1 ? script.length - 1 : end
+      current += script.slice(i, close + 1)
+      i = close
     } else if (ch === "'") {
       inSingle = true
       current += ch
@@ -1295,6 +1326,15 @@ function tokenizeShellSegment(segment: string): string[] {
           current += ch
         }
       }
+    } else if (ch === '$' && segment[i + 1] === "'") {
+      const end = findAnsiCQuoteEnd(segment, i)
+      const close = end === -1 ? segment.length : end
+      for (let j = i + 2; j < close; j++) {
+        if (segment[j] === '\\' && j + 1 < close) current += segment[++j]!
+        else current += segment[j]!
+      }
+      hasToken = true
+      i = end === -1 ? segment.length - 1 : end
     } else if (ch === "'") {
       inSingle = true
       hasToken = true
