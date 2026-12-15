@@ -6,6 +6,8 @@ export { generateGithubReleases }
 // - Run by the GitHub Action sync workflow (e.g. .github/workflows/release-github.yml, see ../../workflowFiles.ts), or locally (e.g. with --dry-run).
 
 import { execFileSync } from 'node:child_process'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import pc from '@brillout/picocolors'
 import { getPackages, getPackagesToSync, type SyncPackage } from '../sync-github-releases/packages.ts'
 import { syncPackage, type SyncContext } from '../sync-github-releases/sync-package.ts'
@@ -107,20 +109,51 @@ function assertCurrentChangelogs(monorepoRootDir: string, packagesToSync: SyncPa
       `Could not verify that HEAD matches ${remote}/${DEFAULT_BRANCH}: refusing to sync GitHub Releases from an unverifiable snapshot that could delete newer releases. Check checkout credentials and re-run on the latest ${DEFAULT_BRANCH} commit.`,
     )
   }
-  const changelogPaths = isFullSync
-    ? ['CHANGELOG.md', ':(glob)**/CHANGELOG.md']
-    : packagesToSync.map((pkg) => pkg.changelogPath)
-  if (headSha === remoteMainSha) {
-    const worktreeStatus = areWorkingChangelogsClean(monorepoRootDir, changelogPaths)
-    if (worktreeStatus === 'unchanged') return
-    if (worktreeStatus === 'error') {
+  let authoritativeRef = 'HEAD'
+  if (headSha !== remoteMainSha) {
+    if (!tryGitFetch(monorepoRootDir, remote, DEFAULT_BRANCH)) {
       fail(
-        `Could not verify that the working CHANGELOG.md matches HEAD (${headSha.slice(
+        `HEAD (${headSha.slice(0, 7)}) is behind ${remote}/${DEFAULT_BRANCH} (${remoteMainSha.slice(
           0,
           7,
-        )}): refusing to sync GitHub Releases from an unverified working file that could delete newer releases.`,
+        )}), and fetching ${remote}/${DEFAULT_BRANCH} to compare CHANGELOG.md failed: refusing to sync GitHub Releases from an unverifiable snapshot. Check checkout credentials or re-run on the latest commit.`,
       )
     }
+    authoritativeRef = 'FETCH_HEAD'
+    const remoteDiffPaths = isFullSync
+      ? ['CHANGELOG.md', ':(glob)**/CHANGELOG.md']
+      : getRemoteChangelogCandidatePaths(monorepoRootDir, packagesToSync)
+    const remoteStatus = areRemoteChangelogsUnchanged(monorepoRootDir, remoteDiffPaths)
+    if (remoteStatus === 'error') {
+      fail(
+        `HEAD (${headSha.slice(0, 7)}) is behind ${remote}/${DEFAULT_BRANCH} (${remoteMainSha.slice(
+          0,
+          7,
+        )}), and comparing CHANGELOG.md against ${remote}/${DEFAULT_BRANCH} failed: refusing to sync GitHub Releases from an unverifiable snapshot. Check checkout credentials or re-run on the latest commit.`,
+      )
+    }
+    if (remoteStatus === 'changed') {
+      fail(
+        `HEAD (${headSha.slice(0, 7)}) is behind ${remote}/${DEFAULT_BRANCH} (${remoteMainSha.slice(
+          0,
+          7,
+        )}) and CHANGELOG.md has changed since HEAD: syncing from an older snapshot would delete newer GitHub Releases. Check out ${pc.bold(
+          `ref: ${DEFAULT_BRANCH}`,
+        )} or re-run on the latest commit.`,
+      )
+    }
+  }
+  const selectedPaths = [...new Set(packagesToSync.map((pkg) => pkg.changelogPath))]
+  const workingStatus = doWorkingChangelogsMatchRef(monorepoRootDir, authoritativeRef, selectedPaths)
+  if (workingStatus === 'error') {
+    fail(
+      `Could not verify that the working CHANGELOG.md matches ${remote}/${DEFAULT_BRANCH} (${remoteMainSha.slice(
+        0,
+        7,
+      )}): refusing to sync GitHub Releases from an unverified working file that could delete newer releases.`,
+    )
+  }
+  if (workingStatus === 'changed') {
     fail(
       `Selected CHANGELOG.md differs from ${remote}/${DEFAULT_BRANCH} (${remoteMainSha.slice(
         0,
@@ -130,25 +163,6 @@ function assertCurrentChangelogs(monorepoRootDir: string, packagesToSync: SyncPa
       )} or re-run on a clean checkout.`,
     )
   }
-  // If none of the selected working CHANGELOG.md files differ from remote main, this checkout is authoritative for them.
-  const status = areChangelogsUnchanged(monorepoRootDir, remote, DEFAULT_BRANCH, changelogPaths)
-  if (status === 'unchanged') return
-  if (status === 'error') {
-    fail(
-      `HEAD (${headSha.slice(0, 7)}) is behind ${remote}/${DEFAULT_BRANCH} (${remoteMainSha.slice(
-        0,
-        7,
-      )}), and fetching ${remote}/${DEFAULT_BRANCH} to compare CHANGELOG.md failed: refusing to sync GitHub Releases from an unverifiable snapshot. Check checkout credentials or re-run on the latest commit.`,
-    )
-  }
-  fail(
-    `HEAD (${headSha.slice(0, 7)}) is behind ${remote}/${DEFAULT_BRANCH} (${remoteMainSha.slice(
-      0,
-      7,
-    )}) and CHANGELOG.md has changed since HEAD: syncing from an older snapshot would delete newer GitHub Releases. Check out ${pc.bold(
-      `ref: ${DEFAULT_BRANCH}`,
-    )} or re-run on the latest commit.`,
-  )
 }
 
 function getVerificationRemote(cwd: string): string {
@@ -186,38 +200,61 @@ function tryGitRemotes(cwd: string): string[] | null {
   }
 }
 
-function areWorkingChangelogsClean(cwd: string, changelogPaths: string[]): 'unchanged' | 'changed' | 'error' {
+function getRemoteChangelogCandidatePaths(monorepoRootDir: string, packagesToSync: SyncPackage[]): string[] {
+  const rootDir = path.resolve(monorepoRootDir)
+  const paths = new Set<string>()
+  for (const pkg of packagesToSync) {
+    paths.add(pkg.changelogPath)
+    const relPkgDir = path.relative(rootDir, pkg.packageRootDir).split(path.sep).join('/')
+    if (relPkgDir !== '') paths.add(`${relPkgDir}/CHANGELOG.md`)
+  }
+  return [...paths]
+}
+
+function doWorkingChangelogsMatchRef(
+  cwd: string,
+  ref: string,
+  changelogPaths: string[],
+): 'unchanged' | 'changed' | 'error' {
   try {
-    const diff = execFileSync('git', ['diff', '--name-only', 'HEAD', '--', ...changelogPaths], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-    if (diff !== '') return 'changed'
-    const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '--', ...changelogPaths], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-    return untracked === '' ? 'unchanged' : 'changed'
+    for (const changelogPath of changelogPaths) {
+      const tracked = execFileSync('git', ['ls-tree', '--name-only', ref, '--', changelogPath], {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim()
+      if (tracked === '') return 'changed'
+      const committed = execFileSync('git', ['cat-file', 'blob', `${ref}:${changelogPath}`], {
+        cwd,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).replace(/\r\n/g, '\n')
+      const onDisk = fs.readFileSync(path.join(cwd, changelogPath), 'utf8').replace(/\r\n/g, '\n')
+      if (onDisk !== committed) return 'changed'
+    }
+    return 'unchanged'
   } catch {
     return 'error'
   }
 }
 
-function areChangelogsUnchanged(
-  cwd: string,
-  remote: string,
-  branch: string,
-  changelogPaths: string[],
-): 'unchanged' | 'changed' | 'error' {
+function tryGitFetch(cwd: string, remote: string, branch: string): boolean {
   try {
     execFileSync('git', ['fetch', '--quiet', '--no-tags', remote, `refs/heads/${branch}`], {
       cwd,
       stdio: ['ignore', 'ignore', 'ignore'],
       timeout: 15_000,
     })
-    const diff = execFileSync('git', ['diff', '--name-only', 'FETCH_HEAD', '--', ...changelogPaths], {
+    return true
+  } catch {
+    return false
+  }
+}
+
+function areRemoteChangelogsUnchanged(cwd: string, changelogPaths: string[]): 'unchanged' | 'changed' | 'error' {
+  try {
+    const diff = execFileSync('git', ['diff', '--name-only', 'HEAD', 'FETCH_HEAD', '--', ...changelogPaths], {
       cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],

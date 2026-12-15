@@ -362,6 +362,112 @@ describe('generate-github-releases CLI guards', () => {
     expect(dirtyChangelog.output).toContain('in the working tree')
   })
 
+  it('rejects an untracked or gitignored shadowing package CHANGELOG.md at equal HEAD and behind main, and detects remote shadowing', () => {
+    const fixture = createFixtureRepo(
+      { 'release.yml': syncWorkflow(['- run: pnpm exec release-me workflow-release-npm'], true) },
+      {
+        'package.json':
+          JSON.stringify({ name: 'root', private: true, repository: 'https://github.com/acme/cli' }, null, 2) + '\n',
+        'packages/cli/package.json':
+          JSON.stringify({ name: 'cli', version: '1.0.1', scripts: { release: 'release-me' } }, null, 2) + '\n',
+        'CHANGELOG.md': '## 1.0.1 (2026-01-02)\n* newer\n\n## 1.0.0 (2026-01-01)\n* initial\n',
+      },
+    )
+    const bareDir = attachBareRemote(fixture.dir, fixture.repoDir, 'origin')
+    const baseSha = commitAndPush(fixture.repoDir, 'release 1.0.1', 'origin')
+    git(fixture.repoDir, ['tag', 'v1.0.0'])
+    git(fixture.repoDir, ['tag', 'v1.0.1'])
+
+    const ciEnv = {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_TOKEN: 'dummy',
+      GITHUB_REF_TYPE: 'branch',
+      GITHUB_REF_NAME: 'main',
+      GITHUB_EVENT_NAME: 'workflow_dispatch',
+      GITHUB_SHA: baseSha,
+    }
+    const shadowPath = path.join(fixture.repoDir, 'packages/cli/CHANGELOG.md')
+    const gitignorePath = path.join(fixture.repoDir, '.gitignore')
+
+    const assertShadowRejected = () => {
+      for (const ignoreShadow of [false, true]) {
+        fs.writeFileSync(shadowPath, '## 1.0.0 (2026-01-01)\n* initial\n')
+        if (ignoreShadow) fs.writeFileSync(gitignorePath, 'packages/cli/CHANGELOG.md\n')
+        else fs.rmSync(gitignorePath, { force: true })
+
+        for (const args of [['--dry-run'], ['--dry-run', 'cli']]) {
+          const res = runGenerateGithubReleases(fixture, ciEnv, args)
+          expect(res.status, `ignore=${ignoreShadow} args=${args.join(' ')}\n${res.output}`).toBe(1)
+          expect(res.apiRequests).toEqual([])
+          expect(res.output).toContain('in the working tree')
+        }
+      }
+      fs.rmSync(shadowPath, { force: true })
+      fs.rmSync(gitignorePath, { force: true })
+      const cleanRes = runGenerateGithubReleases(fixture, ciEnv, ['--dry-run'])
+      expect(cleanRes.status, cleanRes.output).toBe(0)
+      expect(cleanRes.apiRequests.length).toBeGreaterThan(0)
+    }
+
+    // Equal HEAD
+    assertShadowRejected()
+
+    // Remote main 1 unrelated README commit ahead
+    const pusherDir = path.join(fixture.dir, 'pusher')
+    git(fixture.dir, ['clone', '-q', bareDir, pusherDir])
+    fs.writeFileSync(path.join(pusherDir, 'README.md'), 'docs\n')
+    commitAndPush(pusherDir, 'docs', 'origin')
+    assertShadowRejected()
+
+    // Remote main newly commits packages/cli/CHANGELOG.md -> explicit `cli` fallback to root CHANGELOG.md must fail
+    fs.writeFileSync(
+      path.join(pusherDir, 'packages/cli/CHANGELOG.md'),
+      '## 1.0.2 (2026-01-03)\n* moved\n\n## 1.0.1 (2026-01-02)\n* newer\n',
+    )
+    commitAndPush(pusherDir, 'add package changelog', 'origin')
+    const remoteShadowRes = runGenerateGithubReleases(fixture, ciEnv, ['--dry-run', 'cli'])
+    expect(remoteShadowRes.status).toBe(1)
+    expect(remoteShadowRes.apiRequests).toEqual([])
+    expect(remoteShadowRes.output).toContain('CHANGELOG.md has changed')
+  })
+
+  it('allows unrelated untracked CHANGELOG.md files in staging or unignored node_modules during full sync', () => {
+    const fixture = createFixtureRepo(
+      { 'release.yml': syncWorkflow([], true) },
+      { 'CHANGELOG.md': '## 1.0.0 (2026-01-01)\n* initial\n' },
+    )
+    const bareDir = attachBareRemote(fixture.dir, fixture.repoDir, 'origin')
+    const baseSha = commitAndPush(fixture.repoDir, 'initial', 'origin')
+    git(fixture.repoDir, ['tag', 'v1.0.0'])
+
+    fs.mkdirSync(path.join(fixture.repoDir, 'staging'), { recursive: true })
+    fs.writeFileSync(path.join(fixture.repoDir, 'staging/CHANGELOG.md'), '## 0.0.1 (2026-01-01)\n* staging\n')
+    fs.mkdirSync(path.join(fixture.repoDir, 'node_modules/somepkg'), { recursive: true })
+    fs.writeFileSync(path.join(fixture.repoDir, 'node_modules/somepkg/CHANGELOG.md'), '## 0.1.0 (2026-01-01)\n* dep\n')
+
+    const ciEnv = {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_TOKEN: 'dummy',
+      GITHUB_REF_TYPE: 'branch',
+      GITHUB_REF_NAME: 'main',
+      GITHUB_EVENT_NAME: 'workflow_dispatch',
+      GITHUB_SHA: baseSha,
+    }
+
+    const equalHeadRes = runGenerateGithubReleases(fixture, ciEnv, ['--dry-run'])
+    expect(equalHeadRes.status, equalHeadRes.output).toBe(0)
+    expect(equalHeadRes.apiRequests.length).toBeGreaterThan(0)
+
+    const pusherDir = path.join(fixture.dir, 'pusher')
+    git(fixture.dir, ['clone', '-q', bareDir, pusherDir])
+    fs.writeFileSync(path.join(pusherDir, 'README.md'), 'docs\n')
+    commitAndPush(pusherDir, 'docs', 'origin')
+
+    const behindHeadRes = runGenerateGithubReleases(fixture, ciEnv, ['--dry-run'])
+    expect(behindHeadRes.status, behindHeadRes.output).toBe(0)
+    expect(behindHeadRes.apiRequests.length).toBeGreaterThan(0)
+  })
+
   it('allows a lone preview-only --dry-run workflow in Actions only with --dry-run, and ignores it for local dispatch and alongside release.yml', () => {
     const previewWorkflow = [
       'on: [workflow_dispatch]',
